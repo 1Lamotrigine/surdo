@@ -40,7 +40,7 @@ COPY --from=frontend /build/static/dist ./static/dist
 RUN SECRET_KEY=collectstatic-build \
     DEBUG=False \
     python manage.py collectstatic --noinput \
-    && mkdir -p /app/media /home/app/.cache/huggingface \
+    && mkdir -p /app/media /app/workspace-data /home/app/.cache/huggingface \
     && chown -R app:app /app /home/app
 
 USER app
