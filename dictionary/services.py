@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from dictionary.models import (
@@ -140,6 +142,8 @@ def create_sign(
     animation_name: str = "",
     animation_clip: str = "",
     status: str = SignStatus.DRAFT,
+    source_video: str = "",
+    is_import: bool = False,
     unknown_word: UnknownWord | None = None,
 ) -> Sign:
     """Создать жест редактора и, если передан файл, приложить к нему клип.
@@ -198,6 +202,8 @@ def create_sign(
             lang=lang,
             description=description or "",
             status=status,
+            source_video=source_video,
+            is_import=is_import,
             recorded_by=recorded_by if getattr(recorded_by, "is_authenticated", False) else None,
         )
         if clip is not None and meta is not None:
@@ -210,6 +216,35 @@ def create_sign(
             except UnknownWordValidationError as exc:
                 raise SignValidationError(str(exc)) from exc
     return sign
+
+
+IMPORT_VIDEO_MAX_BYTES = 25 * 1024 * 1024
+IMPORT_VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+
+
+def create_import(*, actor, gloss, lang, clip, video=None):
+    """Сохранить исходник и клип одной заявки."""
+    source = ""
+    try:
+        if video is not None:
+            header = video.read(12)
+            video.seek(0)
+            if len(header) == 12 and header[4:8] == b"ftyp":
+                extension = ".mp4"
+            elif header.startswith(bytes.fromhex("1a45dfa3")):
+                extension = ".webm"
+            else:
+                raise SignValidationError("Выберите видео MP4 или WebM.")
+            source = f"clips/source/{uuid4().hex}{extension}"
+            default_storage.save(source, video.read())
+        return create_sign(
+            recorded_by=actor, gloss=gloss, lang=lang, clip=clip,
+            status=SignStatus.REVIEW, source_video=source, is_import=True,
+        )
+    except Exception:
+        if source:
+            default_storage.delete(source)
+        raise
 
 
 def _has_role(user, role: str) -> bool:
@@ -246,27 +281,36 @@ def transition_sign(
     if to_status not in SignStatus.values:
         raise SignValidationError(f"Неизвестный статус: {to_status}.")
 
-    try:
-        required = validate_transition(sign.status, to_status)
-    except StatusTransitionError as exc:
-        raise SignValidationError(str(exc)) from exc
-
-    if not _has_role(actor, required):
-        raise SignPermissionError(
-            "Утверждать и отклонять жесты может только эксперт-носитель."
-            if required == ROLE_EXPERT
-            else "Отправлять жесты на проверку может только редактор словаря."
-        )
-
-    if (
-        to_status == SignStatus.VERIFIED
-        and sign.best_clip is None
-        and sign.clips.filter(is_placeholder=True).exists()
-    ):
-        raise SignValidationError("Перед утверждением добавьте запись настоящего жеста.")
-
     with transaction.atomic():
-        _apply_status(sign, to_status=to_status, actor=actor, comment=comment)
+        sign.refresh_from_db(from_queryset=Sign.objects.select_for_update())
+        try:
+            required = validate_transition(sign.status, to_status)
+        except StatusTransitionError as exc:
+            raise SignValidationError(str(exc)) from exc
+
+        if sign.is_import and not getattr(actor, "is_admin", False):
+            raise SignPermissionError("Решение по видео принимает администратор.")
+
+        if not _has_role(actor, required):
+            raise SignPermissionError(
+                "Утверждать и отклонять жесты может только эксперт-носитель."
+                if required == ROLE_EXPERT
+                else "Отправлять жесты на проверку может только редактор словаря."
+            )
+
+        if (
+            to_status == SignStatus.VERIFIED
+            and sign.best_clip is None
+            and sign.clips.filter(is_placeholder=True).exists()
+        ):
+            raise SignValidationError("Перед утверждением добавьте запись настоящего жеста.")
+
+        try:
+            _apply_status(sign, to_status=to_status, actor=actor, comment=comment)
+        except IntegrityError:
+            if to_status != SignStatus.VERIFIED:
+                raise
+            raise SignValidationError("Жест с таким названием уже утверждён для этого языка.") from None
         if to_status == SignStatus.VERIFIED:
             DictionaryVersion.bump(sign.lang)
     return sign

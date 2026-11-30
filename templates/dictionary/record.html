@@ -45,6 +45,10 @@
     </p>
 
     <div class="record-actions">
+      <label>Импорт одного жеста из видео
+        <input type="file" accept="video/*" data-record-file>
+      </label>
+      <video data-import-source controls muted playsinline hidden style="max-width:100%"></video>
       <button class="button" type="button" data-record-start>Включить камеру</button>
       <button class="button button-secondary" type="button" data-record-stop disabled>
         Остановить камеру

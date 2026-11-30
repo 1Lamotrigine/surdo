@@ -49,6 +49,8 @@ class Sign(models.Model):
         choices=Language.choices,
         default=Language.RSL,
     )
+    is_import = models.BooleanField("импорт с сайта", default=False, editable=False)
+    source_video = models.CharField("исходное видео", max_length=120, blank=True, editable=False)
     description = models.TextField("описание", blank=True)
     status = models.CharField(
         "статус",

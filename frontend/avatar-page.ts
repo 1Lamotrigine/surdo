@@ -164,7 +164,17 @@ function setupAvatarPage(root: HTMLElement): void {
   };
 
   const initialUrl = root.dataset.avatarModelUrl?.trim();
-  void avatar.load(initialUrl || undefined);
+  void avatar.load(initialUrl || undefined).then(async () => {
+    const clipUrl = root.dataset.reviewClip;
+    if (!clipUrl || !avatar.model) return;
+    try {
+      const response = await fetch(clipUrl);
+      if (!response.ok) throw new Error(String(response.status));
+      loadQueue([await decodeClip(await response.arrayBuffer())], { mode: "phrase", label: "Запись жеста" });
+    } catch (error) {
+      setClipStatus(`Не удалось загрузить движение: ${String(error)}`);
+    }
+  });
 
   form?.addEventListener("submit", (event: SubmitEvent) => {
     event.preventDefault();

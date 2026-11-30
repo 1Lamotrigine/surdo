@@ -568,3 +568,84 @@ def test_admin_can_review(client, admin_user):
     assert response.status_code == 200
     sign.refresh_from_db()
     assert sign.status == SignStatus.VERIFIED
+
+
+def test_teacher_import_from_website(client, teacher, tmp_path, settings):
+    settings.MEDIA_ROOT = tmp_path
+    client.force_login(teacher)
+    assert client.get("/dictionary/import/").status_code == 200
+    response = client.post("/dictionary/import/save/", {
+        "gloss": "Тетрадь", "lang": "rsl", "clip": _clip_file(),
+    })
+    assert response.status_code == 201
+    sign = Sign.objects.get(pk=response.json()["id"])
+    assert sign.status == "review"
+    assert sign.recorded_by == teacher
+    assert sign.clips.count() == 1
+
+
+def test_teacher_sees_own_import_status(client, teacher, editor):
+    Sign.objects.create(gloss="Моя запись", recorded_by=teacher, status=SignStatus.REVIEW)
+    Sign.objects.create(gloss="Чужая запись", recorded_by=editor, status=SignStatus.REVIEW)
+    client.force_login(teacher)
+    html = client.get("/dictionary/import/").content.decode()
+    assert "Моя запись" in html
+    assert "Ожидает решения эксперта" in html
+    assert "Чужая запись" not in html
+
+
+def test_import_video_moderation(client, teacher, expert, editor, django_user_model, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    admin = django_user_model.objects.create_user("moderator@example.com", role="admin")
+    video_data = b"\x00\x00\x00\x18ftypmp42"
+    client.force_login(teacher)
+    save_url = reverse("dictionary:import-save")
+    upload = {
+        "gloss": "Новый жест",
+        "lang": "ksl",
+        "clip": _clip_file(),
+        "video": SimpleUploadedFile("sign.mp4", video_data),
+    }
+    response = client.post(save_url, upload)
+    assert response.status_code == 201
+    sign = Sign.objects.get(pk=response.json()["id"])
+    assert sign.status == SignStatus.REVIEW
+    assert sign.best_clip
+    assert sign.recorded_by == teacher
+    assert sign.is_import
+
+    review = reverse("dictionary:review-sign", args=[sign.pk])
+    review_api = reverse("api-sign-review", args=[sign.pk])
+    video = reverse("dictionary:source-video", args=[sign.pk])
+    assert client.get(video).status_code == 403
+    assert client.get(reverse("dictionary:import")).content.decode().count(sign.gloss) == 1
+    dictionary = reverse("api-dictionary")
+    assert client.get(dictionary, {"lang": "ksl"}).json()["signs"] == []
+
+    client.force_login(editor)
+    assert client.get(reverse("dictionary:import")).status_code == 200
+    assert sign.gloss not in client.get(reverse("dictionary:import")).content.decode()
+    client.force_login(expert)
+    assert client.get(review).status_code == 403
+    assert client.post(review_api, {"decision": "approve"}).status_code == 403
+
+    client.force_login(admin)
+    assert video in client.get(review).content.decode()
+    response = client.get(video)
+    assert response["Content-Type"] == "video/mp4"
+    assert "no-store" in response["Cache-Control"]
+    assert b"".join(response.streaming_content) == video_data
+    response = client.get(video, headers={"Range": "bytes=0-3"})
+    assert response.status_code == 206
+    assert response["Content-Range"] == f"bytes 0-3/{len(video_data)}"
+    assert b"".join(response.streaming_content) == video_data[:4]
+
+    assert client.get(f"/media/{sign.source_video}").status_code == 404
+    assert client.get(f"/media/unused/../{sign.source_video}").status_code == 404
+    client.post(review, {"decision": "approve"})
+    sign.refresh_from_db()
+    assert sign.verified_by == admin
+    assert client.get(dictionary, {"lang": "ksl"}).json()["signs"][0]["id"] == sign.pk
+    version = DictionaryVersion.current("ksl").number
+    assert client.post(review_api, {"decision": "approve"}).status_code == 409
+    assert DictionaryVersion.current("ksl").number == version

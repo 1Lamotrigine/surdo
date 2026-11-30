@@ -63,6 +63,8 @@ def test_record_page_renders_camera_and_skeleton(client, editor):
     assert "data-record-page" in html
     assert "data-record-video" in html
     assert "data-record-canvas" in html
+    assert "data-record-file" in html
+    assert "data-import-source" in html
     assert "data-record-start" in html
     assert "data-record-stop" in html
     assert "data-record-status" in html

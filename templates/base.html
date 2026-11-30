@@ -7,12 +7,18 @@
     <meta name="description" content="Прототип помощника-сурдопереводчика для лекций: аватар, субтитры и чат в браузере.">
     <!-- PWA (G1): манифест, тема и иконки для установки на домашний экран. -->
     <link rel="manifest" href="{% url 'pwa-manifest' %}">
-    <meta name="theme-color" content="#1f2937">
+    <meta name="theme-color" content="#f7f6fc">
     <link rel="icon" type="image/png" sizes="192x192" href="{% static 'img/pwa/icon-192.png' %}">
     <link rel="apple-touch-icon" sizes="192x192" href="{% static 'img/pwa/icon-192.png' %}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Жест·Прототип">
+    <meta name="apple-mobile-web-app-title" content="Жест">
+    <script>
+      try {
+        const theme = localStorage.getItem("gesture-theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     {% vite_hmr_client %}
     {% vite_asset 'frontend/main.ts' %}
@@ -21,12 +27,20 @@
     <a class="skip-link" href="#main">Перейти к содержимому</a>
     <header class="site-header">
       <div class="wrap header-inner">
-        <a class="brand" href="/">Жест<span>·</span>Прототип</a>
+        <a class="brand" href="{% url 'home' %}">Жест</a>
+        {% if user.is_authenticated %}
+          <nav class="site-nav" aria-label="Словарь">
+            <a href="{% url 'dictionary:import' %}"{% if request.resolver_match.url_name == "import" %} aria-current="page"{% endif %}>Предложить жест</a>
+            {% if user.is_admin or user.is_expert %}
+              <a href="{% url 'dictionary:review-queue' %}"{% if request.resolver_match.url_name == "review-queue" or request.resolver_match.url_name == "review-sign" %} aria-current="page"{% endif %}>Проверка жестов</a>
+            {% endif %}
+          </nav>
+        {% endif %}
         <div class="header-actions">
+          <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="false" hidden>Тёмная тема</button>
           <nav class="auth-nav" aria-label="Аккаунт">
             {% if user.is_authenticated %}
               <span class="auth-name">{{ user.name|default:user.email }}</span>
-              <span class="badge">{{ user.get_role_display }}</span>
               <form class="logout-form" action="{% url 'accounts:logout' %}" method="post">
                 {% csrf_token %}
                 <button class="link-button" type="submit">Выйти</button>
@@ -54,7 +68,7 @@
 
     <footer class="site-footer">
       <div class="wrap">
-        <p>Прототип помощника, а не замена сурдопереводчику. Субтитры всегда дублируют жесты.</p>
+        <p>Субтитры доступны вместе с переводом на жестовый язык.</p>
       </div>
     </footer>
 

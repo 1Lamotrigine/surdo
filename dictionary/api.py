@@ -12,8 +12,10 @@ from django.views.decorators.http import require_GET, require_POST
 from dictionary.models import Language, Sign, SignStatus, UnknownWord
 from dictionary.permissions import can_manage_dictionary, can_review_signs
 from dictionary.services import (
+    IMPORT_VIDEO_MAX_BYTES,
     SignPermissionError,
     SignValidationError,
+    create_import,
     create_sign,
     dictionary_payload,
     reject_sign,
@@ -203,3 +205,25 @@ def review_sign_api(request: HttpRequest, sign_id: int) -> JsonResponse:
         return JsonResponse({"detail": str(exc)}, status=409)
 
     return JsonResponse(sign_payload(sign))
+
+
+@require_POST
+def import_gesture_api(request: HttpRequest) -> JsonResponse:
+    if not request.user.is_authenticated:
+        return JsonResponse({"detail": "Требуется вход."}, status=401)
+    upload = request.FILES.get("clip")
+    if not upload:
+        return JsonResponse({"detail": "Выберите видео жеста."}, status=400)
+    if upload.size > settings.CLIP_MAX_SIZE_BYTES:
+        return JsonResponse({"detail": "Клип превышает допустимый размер."}, status=413)
+    video = request.FILES.get("video")
+    if video is not None and video.size > IMPORT_VIDEO_MAX_BYTES:
+        return JsonResponse({"detail": "Размер видео превышает 25 МБ."}, status=413)
+    try:
+        sign = create_import(
+            actor=request.user, gloss=request.POST.get("gloss", ""),
+            lang=request.POST.get("lang"), clip=upload.read(), video=video,
+        )
+    except SignValidationError as exc:
+        return JsonResponse({"detail": str(exc)}, status=400)
+    return JsonResponse(sign_payload(sign), status=201)

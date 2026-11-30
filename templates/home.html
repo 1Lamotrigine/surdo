@@ -1,40 +1,38 @@
 {% extends "base.html" %}
 
-{% block title %}ИИ-аватар сурдопереводчик для лекций{% endblock %}
+{% block title %}Жест · Лекции с субтитрами и РЖЯ{% endblock %}
 
 {% block content %}
-  <section class="hero">
-    <p class="eyebrow">Прототип · этап A7</p>
-    <h1>Лекция с аватаром<br>и субтитрами</h1>
-    <p class="lead">
-      Преподаватель говорит в микрофон, аватар в браузере показывает фразу жестами,
-      студенты читают субтитры и задают вопросы в чат. Ничего устанавливать не нужно.
-    </p>
-
-    <form class="join-form" method="post" action="{% url 'home' %}" novalidate>
-      {% csrf_token %}
-      <div class="join-field">
-        {{ join_form.join_code.label_tag }}
-        {{ join_form.join_code }}
-      </div>
-      <button class="button" type="submit">Войти в комнату</button>
-    </form>
-    {% for error in join_form.join_code.errors %}
-      <p class="field-error" role="alert">{{ error }}</p>
-    {% endfor %}
-    <p class="join-hint">
-      Отсканируйте QR-код у преподавателя или введите ID комнаты.
-      Регистрация не нужна.
-    </p>
-
-    <div class="hero-actions">
-      {% if user.is_authenticated %}
-        {% if user.is_teacher or user.is_admin %}
+  <div class="home">
+    <div>
+      <h1>Лекция с аватаром и субтитрами</h1>
+      <p class="lead">Следите за переводом на жестовый язык и задавайте вопросы в чате.</p>
+      {% if user.is_teacher or user.is_admin %}
+        <div class="home-actions">
           <a class="button button-secondary" href="{% url 'rooms:create' %}">Создать комнату</a>
-        {% endif %}
-      {% else %}
-        <a class="button button-secondary" href="{% url 'accounts:login' %}">Войти преподавателю</a>
+        </div>
+      {% elif not user.is_authenticated %}
+        <div class="home-actions">
+          <a class="button button-secondary" href="{% url 'accounts:login' %}">Войти преподавателю</a>
+        </div>
       {% endif %}
     </div>
-  </section>
+
+    <section class="home-join" aria-labelledby="join-title">
+      <h2 id="join-title">Подключиться к лекции</h2>
+      <p class="join-hint" id="join-instructions">Введите ID комнаты или отсканируйте QR-код у преподавателя. Регистрация не нужна.</p>
+      <form class="join-form" method="post" action="{% url 'home' %}" aria-describedby="join-instructions" novalidate>
+        {% csrf_token %}
+        <div class="join-field">
+          {{ join_form.join_code.label_tag }}
+          {{ join_form.join_code }}
+        </div>
+        {% for error in join_form.join_code.errors %}
+          <p class="field-error" role="alert">{{ error }}</p>
+        {% endfor %}
+        <button class="button" type="submit">Войти в комнату</button>
+      </form>
+    </section>
+
+  </div>
 {% endblock %}

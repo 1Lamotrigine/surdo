@@ -19,3 +19,6 @@ assets/**/*.task
 htmlcov/
 .DS_Store
 node_modules/
+
+!assets/model/mira.blend
+!assets/model/mira.vrm

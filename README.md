@@ -170,6 +170,9 @@ docker compose exec web python manage.py import_slovo /tmp/slovo_motion --lang r
 `/dictionary/queue/`, проверка жестов `/dictionary/review/`; полный словарь —
 в Django Admin (`/admin/dictionary/`).
 
+Любой зарегистрированный пользователь может предложить жест с видео на
+`/dictionary/import/`. Администратор проверяет заявки на `/dictionary/review/`.
+
 Публичный список проверенных жестов — `GET /api/dictionary/?lang=rsl`; студентам
 видны только утверждённые жесты. Утверждение жеста растит версию словаря, и это
 сбрасывает кэш PWA.

@@ -7,6 +7,8 @@ import { defineConfig } from "vitest/config";
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 const MEDIAPIPE_WASM_DIR = resolve(rootDir, "node_modules/@mediapipe/tasks-vision/wasm");
 const MEDIAPIPE_WASM_FILES = [
+  "vision_wasm_module_internal.js",
+  "vision_wasm_module_internal.wasm",
   "vision_wasm_internal.js",
   "vision_wasm_internal.wasm",
   "vision_wasm_nosimd_internal.js",

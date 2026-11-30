@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 
+{% load django_vite %}
 {% block title %}{{ sign.gloss }} · проверка жеста{% endblock %}
 
 {% block content %}
@@ -18,8 +19,16 @@
       <p class="lead">{{ sign.description }}</p>
     {% endif %}
 
+    <div class="review-media">
+    {% if sign.source_video %}
+      <section class="review-clip">
+        <h2>Исходное видео</h2>
+        <video class="gesture-video" controls playsinline preload="metadata"
+               src="{% url 'dictionary:source-video' sign_id=sign.pk %}"></video>
+      </section>
+    {% endif %}
     <div class="review-clip">
-      <h2>Клип</h2>
+      <h2>Анимация жеста</h2>
       {% if best_clip %}
         <p class="review-meta">
           Кадров: {{ best_clip.frames }} ·
@@ -34,10 +43,14 @@
             Открыть файл клипа
           </a>
         </p>
-        <p class="review-hint">
-          Полное проигрывание на аватаре появится позже; для решения достаточно
-          открыть файл клипа с landmarks.
-        </p>
+        {% if not best_clip.is_animation %}
+          <div data-avatar-page data-avatar-model-url="{{ avatar_model_url }}" data-review-clip="{{ best_clip.file_url }}">
+            <div class="avatar-stage" data-avatar-stage></div>
+            <p data-avatar-status role="status"></p>
+            <button type="button" class="button" data-avatar-play>Играть</button>
+            <p data-clip-status role="status"></p>
+          </div>
+        {% endif %}
       {% else %}
         <aside class="notice notice-warning">
           У жеста нет клипа. Запросите клип у редактора перед проверкой.
@@ -45,10 +58,12 @@
       {% endif %}
     </div>
 
+    </div>
+
     <form class="review-form" method="post" novalidate>
       {% csrf_token %}
       <div class="field">
-        <label for="review-comment">Комментарий для редактора</label>
+        <label for="review-comment">Комментарий для автора</label>
         <input id="review-comment" type="text" name="comment" maxlength="500"
                value="{{ sign.comment }}" autocomplete="off"
                placeholder="Что исправить или почему утверждаете">
@@ -68,3 +83,5 @@
     </form>
   </section>
 {% endblock %}
+
+{% block scripts %}{% vite_asset 'frontend/avatar-page.ts' %}{% endblock %}

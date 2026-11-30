@@ -208,14 +208,11 @@ MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
 
 # VRM-модель аватара (C1). Пусто — тестовая страница откроется без модели:
 # файл модели выбирает человек (ТЗ 15.3), URL задаётся здесь или в поле на странице.
-AVATAR_MODEL_URL = os.environ.get("AVATAR_MODEL_URL", "")
+AVATAR_MODEL_URL = os.environ.get("AVATAR_MODEL_URL", "/static/models/mira.vrm")
 
-# Модель MediaPipe Holistic для инструмента записи (D1). По умолчанию — официальная
-# float16-модель Google; для офлайна укажите URL своего файла .task.
+# Модель поставляется со статикой и может быть заменена через окружение.
 MEDIAPIPE_HOLISTIC_MODEL_URL = os.environ.get(
-    "MEDIAPIPE_HOLISTIC_MODEL_URL",
-    "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/"
-    "holistic_landmarker/float16/1/holistic_landmarker.task",
+    "MEDIAPIPE_HOLISTIC_MODEL_URL", "/static/models/holistic_landmarker.task"
 )
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

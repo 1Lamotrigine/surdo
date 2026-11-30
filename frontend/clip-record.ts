@@ -59,6 +59,7 @@ export type PrepareOptions = {
 };
 
 export type EncodeRecordedClipOptions = {
+  worldSpace?: boolean;
   frames: CapturedFrame[];
   range: TrimRange;
   fps?: number;
@@ -356,24 +357,47 @@ export async function encodeRecordedClip(
     throw new ClipRecordError("В выбранном диапазоне нет кадров.");
   }
 
-  const prepared = prepareRecordedFrames(resampled, fps, {
-    smooth: options.smooth,
-    smoothing: options.smoothing,
-  });
-  const values = flattenRecordedFrames(prepared);
+  let layout = RECORD_LAYOUT;
+  let values: number[];
+  if (options.worldSpace) {
+    layout = { pose: 33, hand_l: 21, hand_r: 21 };
+    let pose = resampled.find(({ frame }) => frame.pose.length === 33)?.frame.pose;
+    if (!pose || !resampled.some(({ frame }) => frame.leftHand.length === 21 || frame.rightHand.length === 21)) {
+      throw new ClipRecordError("В видео не удалось отследить корпус и кисть.");
+    }
+    values = [];
+    for (const { frame } of resampled) {
+      if (frame.pose.length === 33) pose = frame.pose;
+      for (const landmark of pose) values.push(landmark.x, landmark.y, landmark.z);
+      for (const hand of [frame.leftHand, frame.rightHand]) {
+        if (hand.length === 21) {
+          for (const landmark of hand) values.push(landmark.x, landmark.y, landmark.z);
+        } else {
+          // Collapsed landmarks let the player identify an untracked hand.
+          values.push(...Array<number>(63).fill(0));
+        }
+      }
+    }
+  } else {
+    values = flattenRecordedFrames(prepareRecordedFrames(resampled, fps, {
+      smooth: options.smooth,
+      smoothing: options.smoothing,
+    }));
+  }
   const payload = await encodeClipPayload({
     gloss: options.gloss?.trim() || "ЗАПИСЬ",
     fps,
-    frames: prepared.length,
-    layout: RECORD_LAYOUT,
+    frames: resampled.length,
+    layout,
     values,
   });
+  if (options.worldSpace) payload.coordinate_space = "mediapipe-world";
   const file = await packClipFile(payload);
 
   return {
     payload,
     file,
-    frameCount: prepared.length,
-    durationMs: Math.round((prepared.length / fps) * 1000),
+    frameCount: resampled.length,
+    durationMs: Math.round((resampled.length / fps) * 1000),
   };
 }

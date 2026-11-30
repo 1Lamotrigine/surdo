@@ -122,6 +122,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (url.pathname.startsWith("/dictionary/")) return;
+
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request));
     return;

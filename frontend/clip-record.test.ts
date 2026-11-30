@@ -253,3 +253,14 @@ describe("encodeRecordedClip", () => {
     ).rejects.toThrow(/нет позы или кистей/);
   });
 });
+
+it("preserves world coordinates and an untracked hand in imported video", async () => {
+  const frame = { ...frameAt(0), leftHand: [] };
+  const { file } = await encodeRecordedClip({
+    frames: [{ timeMs: 0, frame }], range: { start: 0, end: 1 }, worldSpace: true,
+  });
+  const clip = await decodeClip(file);
+  expect(clip.coordinate_space).toBe("mediapipe-world");
+  expect(clip.points).toBe(75);
+  expect(Array.from(clip.data.slice(99, 162))).toEqual(Array(63).fill(0));
+});

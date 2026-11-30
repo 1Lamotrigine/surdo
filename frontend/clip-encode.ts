@@ -10,6 +10,7 @@
 import { CLIP_VERSION, type ClipLayout } from "./clip";
 
 export type ClipPayload = {
+  coordinate_space?: "mediapipe-world";
   version: number;
   gloss: string;
   fps: number;

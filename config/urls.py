@@ -1,7 +1,11 @@
+from posixpath import normpath
+
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.http import Http404
 from django.urls import include, path
+from django.views.static import serve
 
 from config import pwa, views
 from dictionary.api import create_sign_api, dictionary_api, review_sign_api
@@ -43,4 +47,12 @@ urlpatterns = [
 # В разработке Django сам раздаёт медиа (модель аватара, клипы). В проде это
 # делает Caddy из тома `/srv/media`; правило активно только при DEBUG=True.
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    def serve_public_media(request, path, document_root):
+        normalized = normpath(path).lstrip("/")
+        if normalized.casefold().split("/")[:2] == ["clips", "source"]:
+            raise Http404
+        return serve(request, normalized, document_root=document_root)
+
+    urlpatterns += static(
+        settings.MEDIA_URL, view=serve_public_media, document_root=settings.MEDIA_ROOT
+    )

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import PurePosixPath
+
 from django.conf import settings
 from django.contrib import messages
-from django.http import FileResponse, Http404, HttpRequest
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import condition, require_http_methods
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import condition, require_http_methods, require_safe
 
 from config.mediapipe import mediapipe_wasm_path
 from dictionary.models import (
@@ -19,6 +25,8 @@ from dictionary.models import (
 )
 from dictionary.permissions import dictionary_required, review_required
 from dictionary.services import (
+    IMPORT_VIDEO_MAX_BYTES,
+    IMPORT_VIDEO_TYPES,
     SignPermissionError,
     SignValidationError,
     UnknownWordValidationError,
@@ -96,6 +104,8 @@ def review_queue(request: HttpRequest):
         .select_related("recorded_by")
         .order_by("created_at")
     )
+    if not request.user.is_admin:
+        signs = signs.filter(is_import=False)
     return render(request, "dictionary/review_queue.html", {"signs": signs})
 
 
@@ -110,6 +120,9 @@ def review_sign(request: HttpRequest, sign_id: int):
     sign = get_object_or_404(
         Sign.objects.select_related("recorded_by", "verified_by"), pk=sign_id
     )
+
+    if sign.is_import and not request.user.is_admin:
+        raise PermissionDenied
 
     if request.method == "POST":
         decision = request.POST.get("decision")
@@ -138,8 +151,50 @@ def review_sign(request: HttpRequest, sign_id: int):
         {
             "sign": sign,
             "best_clip": sign.best_clip,
+            "avatar_model_url": settings.AVATAR_MODEL_URL,
         },
     )
+
+
+@require_safe
+@never_cache
+@review_required
+def source_video(request: HttpRequest, sign_id: int):
+    if not request.user.is_admin:
+        raise PermissionDenied
+    sign = get_object_or_404(Sign, pk=sign_id)
+    content_type = IMPORT_VIDEO_TYPES.get(PurePosixPath(sign.source_video).suffix)
+    if content_type is None:
+        raise Http404
+    try:
+        file = default_storage.open(sign.source_video)
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+    response = FileResponse(file, content_type=content_type)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Accept-Ranges"] = "bytes"
+    byte_range = re.fullmatch(r"bytes=([0-9]{0,12})-([0-9]{0,12})", request.headers.get("Range", ""))
+    if byte_range and any(byte_range.groups()) and request.method == "GET":
+        first, last = byte_range.groups()
+        size = int(response["Content-Length"])
+        start = int(first) if first else max(0, size - int(last))
+        end = min(int(last), size - 1) if first and last else size - 1
+        if start > end:
+            response.close()
+            return HttpResponse(status=416, headers={"Content-Range": f"bytes */{size}"})
+
+        def chunks():
+            file.seek(start)
+            remaining = end - start + 1
+            while remaining and (chunk := file.read(min(64 * 1024, remaining))):
+                yield chunk
+                remaining -= len(chunk)
+
+        response.streaming_content = chunks()
+        response.status_code = 206
+        response["Content-Range"] = f"bytes {start}-{end}/{size}"
+        response["Content-Length"] = end - start + 1
+    return response
 
 
 @dictionary_required
@@ -208,15 +263,28 @@ def record_gesture(request: HttpRequest):
                 messages.warning(request, f"Сначала возьмите слово «{word.lemma}» в работу.")
             return redirect("dictionary:unknown-queue")
 
+    return _record_page(request, "dictionary/record.html", word)
+
+
+@login_required
+def import_gesture(request):
+    return _record_page(request, "dictionary/import.html", imports=Sign.objects.filter(
+        recorded_by=request.user
+    ).order_by("-created_at")[:50])
+
+
+def _record_page(request, template, word=None, imports=()):
     return render(
         request,
-        "dictionary/record.html",
+        template,
         {
             "model_url": settings.MEDIAPIPE_HOLISTIC_MODEL_URL,
             "avatar_model_url": settings.AVATAR_MODEL_URL,
             "mediapipe_wasm_path": mediapipe_wasm_path(),
             "languages": Language.choices,
             "word": word,
+            "imports": imports,
+            "import_video_max_bytes": IMPORT_VIDEO_MAX_BYTES,
             "fps": settings.CLIP_DEFAULT_FPS,
             "max_frames": settings.CLIP_MAX_FRAMES,
             "max_bytes": settings.CLIP_MAX_SIZE_BYTES,

@@ -21,6 +21,7 @@
         </p>
       </div>
       <div class="teacher-live-actions">
+        <a class="button button-secondary" href="{% url 'dictionary:import' %}">Предложить жест</a>
         <a class="button button-secondary" href="{% url 'rooms:detail' join_code=room.join_code %}">
           QR и ID для студентов
         </a>

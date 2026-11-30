@@ -67,9 +67,16 @@ function formatSize(bytes: number): string {
 }
 
 function setupRecordPage(root: HTMLElement): void {
+  const importOnly = root.hasAttribute("data-import-only");
   const stage = root.querySelector<HTMLElement>("[data-record-stage]");
-  const video = root.querySelector<HTMLVideoElement>("[data-record-video]");
-  const canvas = root.querySelector<HTMLCanvasElement>("[data-record-canvas]");
+  const video = root.querySelector<HTMLVideoElement>("[data-record-video]") ?? document.createElement("video");
+  const canvas = root.querySelector<HTMLCanvasElement>("[data-record-canvas]") ?? document.createElement("canvas");
+  const fileInput = root.querySelector<HTMLInputElement>("[data-record-file]");
+  const source = root.querySelector<HTMLVideoElement>("[data-import-source]");
+  let importing = false;
+  let worldSpace = false;
+  let sourceUrl = "";
+  let sourceFile: File | null = null;
   const startButton = root.querySelector<HTMLButtonElement>("[data-record-start]");
   const stopButton = root.querySelector<HTMLButtonElement>("[data-record-stop]");
   const recordStartButton = root.querySelector<HTMLButtonElement>("[data-record-start-clip]");
@@ -193,11 +200,16 @@ function setupRecordPage(root: HTMLElement): void {
     if (!signSave) return;
     const canSave =
       currentFile !== null &&
+      !importing &&
       !clipBuilding &&
       !clipOversize &&
       savedSignId === null &&
       !savingDraft;
     signSave.disabled = !canSave;
+    if (importOnly) {
+      signSave.textContent = savedSignId === null ? "Отправить на проверку" : "Отправлено";
+      return;
+    }
     signSave.textContent =
       savedSignId !== null
         ? "Черновик сохранён"
@@ -209,7 +221,7 @@ function setupRecordPage(root: HTMLElement): void {
   const setDraftFieldsDisabled = (disabled: boolean): void => {
     signForm
       ?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        'input:not([type="hidden"]), select, textarea',
+        'input:not([type="hidden"]):not([type="file"]), select, textarea',
       )
       .forEach((field) => {
         field.disabled = disabled;
@@ -226,7 +238,8 @@ function setupRecordPage(root: HTMLElement): void {
 
   const updateButtons = (): void => {
     const cameraOn = stream !== null;
-    if (startButton) startButton.disabled = cameraOn || cameraStarting;
+    if (startButton) startButton.disabled = importing || cameraOn || cameraStarting;
+    if (fileInput) fileInput.disabled = importing || cameraOn || cameraStarting || savingDraft;
     if (stopButton) stopButton.disabled = !cameraOn;
     if (recordStartButton) {
       recordStartButton.disabled = !cameraOn || detector === null || recording;
@@ -457,7 +470,7 @@ function setupRecordPage(root: HTMLElement): void {
       setSignStatus("error", "Сначала запишите и соберите клип.");
       return;
     }
-    if (savedSignId !== null || savingDraft) return;
+    if (savedSignId !== null || savingDraft || importing) return;
 
     const validation = validateSignDraft(
       {
@@ -485,8 +498,9 @@ function setupRecordPage(root: HTMLElement): void {
     }
 
     savingDraft = true;
+    updateButtons();
     updateSaveButton();
-    setSignStatus("loading", "Сохранение черновика…");
+    setSignStatus("loading", importOnly ? "Импорт жеста…" : "Сохранение черновика…");
     try {
       const payload = await submitSignDraft({
         url: signForm?.dataset.signApiUrl || "/api/signs/",
@@ -495,12 +509,15 @@ function setupRecordPage(root: HTMLElement): void {
         file: new Blob([file as BlobPart], { type: "application/gzip" }),
         filename: `zapis-${currentClipFrames}f.json.gz`,
         unknownWordId,
+        sourceVideo: importOnly ? sourceFile : null,
       });
       savedSignId = payload.id;
       setDraftFieldsDisabled(true);
       if (signAdmin) signAdmin.hidden = false;
       const recordedWord = payload.unknown_word;
-      if (recordedWord) {
+      if (importOnly) {
+        location.assign(location.pathname + "?submitted=1#imports");
+      } else if (recordedWord) {
         if (signQueue) signQueue.hidden = false;
         setSignStatus(
           "running",
@@ -517,6 +534,7 @@ function setupRecordPage(root: HTMLElement): void {
       setSignStatus("error", `Не удалось сохранить: ${errorMessage(error)}`);
     } finally {
       savingDraft = false;
+      updateButtons();
       updateSaveButton();
     }
   };
@@ -538,6 +556,7 @@ function setupRecordPage(root: HTMLElement): void {
     try {
       const result = await encodeRecordedClip({
         frames: recordedFrames,
+        worldSpace,
         range: trimRange,
         fps,
         maxFrames,
@@ -581,7 +600,7 @@ function setupRecordPage(root: HTMLElement): void {
         );
       } else {
         setBuildStatus("running", `${summary} ${verified}`);
-        setSignStatus("idle", "Клип готов. Заполните метаданные и сохраните черновик.");
+        setSignStatus("idle", importOnly ? "Видео обработано. Можно импортировать жест." : "Клип готов. Заполните метаданные и сохраните черновик.");
       }
 
       void setPreviewClip(decoded);
@@ -680,8 +699,7 @@ function setupRecordPage(root: HTMLElement): void {
     await rebuildClip();
   };
 
-  const startRecording = (): void => {
-    if (!stream || !detector || recording) return;
+  const resetCapture = (): void => {
     if (rebuildTimer) {
       window.clearTimeout(rebuildTimer);
       rebuildTimer = 0;
@@ -700,8 +718,15 @@ function setupRecordPage(root: HTMLElement): void {
     if (trimSection) trimSection.hidden = true;
     if (previewSection) previewSection.hidden = true;
     setBuildStatus("idle", "Клип ещё не собран.");
-    setSignStatus("idle", "Сначала запишите и соберите клип.");
+    setSignStatus("idle", importOnly ? "" : "Сначала запишите и соберите клип.");
     updateSaveButton();
+  };
+
+  const startRecording = (): void => {
+    if (!stream || !detector || recording) return;
+    resetCapture();
+    worldSpace = false;
+    if (source) source.hidden = true;
     recording = true;
     recordingStartedAt = performance.now();
     lastCaptureAt = -1;
@@ -859,6 +884,88 @@ function setupRecordPage(root: HTMLElement): void {
     }
   };
 
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file || !source || importing || stream || cameraStarting || savingDraft) return;
+    fileInput.value = "";
+    importing = true;
+    updateButtons();
+    if (importOnly && savedSignId !== null && signGloss) signGloss.value = "";
+    resetCapture();
+    sourceFile = null;
+    source.hidden = true;
+    source.pause();
+    source.removeAttribute("src");
+    source.load();
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+    sourceUrl = "";
+    const videoMaxBytes = Number(root.dataset.importVideoMaxBytes);
+    if (importOnly && file.size > videoMaxBytes) {
+      setClipStatus("error", "Размер видео превышает 25 МБ.");
+      importing = false;
+      updateButtons();
+      return;
+    }
+    sourceFile = file;
+    worldSpace = true;
+    source.hidden = false;
+    source.controls = false;
+    sourceUrl = URL.createObjectURL(file);
+    const waitVideo = (event: string): Promise<void> => new Promise((resolve, reject) => {
+      const clear = () => {
+        window.clearTimeout(timeout);
+        source.removeEventListener(event, ready);
+        source.removeEventListener("error", fail);
+      };
+      const ready = () => { clear(); resolve(); };
+      const fail = () => { clear(); reject(new Error("Не удалось прочитать кадры видео.")); };
+      const timeout = window.setTimeout(fail, 15000);
+      source.addEventListener(event, ready);
+      source.addEventListener("error", fail);
+    });
+    try {
+      setClipStatus("running", "Чтение видео и загрузка MediaPipe…");
+      const ready = waitVideo("loadeddata");
+      source.src = sourceUrl;
+      await ready;
+      const duration = source.duration * 1000;
+      if (!Number.isFinite(duration) || duration <= 0 || duration > maxDurationMs) {
+        throw new Error(`Выберите ролик длительностью до ${formatSeconds(maxDurationMs)}.`);
+      }
+      const model = await loadDetector();
+      if (!model) throw new Error(detectError || "Не удалось загрузить MediaPipe.");
+      const count = Math.ceil(duration / captureIntervalMs);
+      let previousPercent = -1;
+      for (let i = 0; i < count; i++) {
+        if (disposed) return;
+        const timeMs = i * captureIntervalMs;
+        if (i > 0) {
+          const sought = waitVideo("seeked");
+          source.currentTime = timeMs / 1000;
+          await sought;
+        }
+        lastTimestamp = Math.max(performance.now(), lastTimestamp + 1);
+        recordingFrames.push({ timeMs, frame: { ...model.detectWorld(source, lastTimestamp), face: [] } });
+        const percent = Math.floor(((i + 1) / count) * 20) * 5;
+        if (percent !== previousPercent) {
+          setClipStatus("running", `Обработка видео: ${percent}%.`);
+          previousPercent = percent;
+        }
+      }
+      source.currentTime = 0;
+      recording = true;
+      await finishRecording("stop");
+    } catch (error) {
+      recordingFrames = [];
+      setClipStatus("error", errorMessage(error));
+    } finally {
+      importing = false;
+      source.controls = true;
+      updateButtons();
+      updateSaveButton();
+    }
+  });
+
   startButton?.addEventListener("click", () => {
     void startCamera();
   });
@@ -885,10 +992,16 @@ function setupRecordPage(root: HTMLElement): void {
   // Поворот телефона или изменение размера окна: холст должен совпасть с видео.
   window.addEventListener("resize", render);
 
+  // A cached page resumes after pagehide with its detector and renderer disposed.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && disposed) window.location.reload();
+  });
+
   window.addEventListener(
     "pagehide",
     () => {
       disposed = true;
+      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
       if (rebuildTimer) window.clearTimeout(rebuildTimer);
       buildToken += 1;
       stopCamera(false);
@@ -909,7 +1022,7 @@ function setupRecordPage(root: HTMLElement): void {
   updateSaveButton();
   setBuildStatus("idle", "Клип ещё не собран.");
   setPreviewStatus("idle", "Клип ещё не собран.");
-  setSignStatus("idle", "Сначала запишите и соберите клип.");
+  setSignStatus("idle", importOnly ? "" : "Сначала запишите и соберите клип.");
   if (timer) timer.textContent = `0.00 с / ${formatSeconds(maxDurationMs)}`;
 }
 

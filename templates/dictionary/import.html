@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load django_vite %}
+{% block title %}Предложить жест · Жест{% endblock %}
+{% block content %}
+<section class="record-page import-page" data-record-page data-import-only data-avatar-model-url="{{ avatar_model_url }}"
+  data-mediapipe-wasm="{{ mediapipe_wasm_path }}" data-mediapipe-model-url="{{ model_url }}"
+  data-record-fps="{{ fps }}" data-record-max-frames="{{ max_frames }}" data-record-max-bytes="{{ max_bytes }}"
+  data-import-video-max-bytes="{{ import_video_max_bytes }}">
+  <header class="page-heading">
+    <h1>Предложить жест</h1>
+    <p class="lead">Добавьте название и видео. Администратор проверит жест перед публикацией в словаре.</p>
+  </header>
+
+  <div class="import-layout">
+    <form class="record-save import-panel" data-sign-form data-sign-api-url="{% url 'dictionary:import-save' %}">
+      {% csrf_token %}
+      <div class="import-fields">
+        <label class="avatar-field">Название жеста <input data-sign-gloss maxlength="100" required></label>
+        <label class="avatar-field">Язык жестов <select data-sign-lang>{% for value,label in languages %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      </div>
+      <label class="avatar-field upload-field">
+        Видео одного жеста
+        <input type="file" accept="video/mp4,video/webm,.mp4,.webm" data-record-file aria-describedby="import-video-hint">
+        <span id="import-video-hint">MP4 или WebM, до {{ max_duration_seconds }} с и 25 МБ.</span>
+      </label>
+      <p class="record-save-status" data-record-clip-status role="status"></p>
+      <div class="import-previews">
+        <video class="gesture-video" data-import-source controls playsinline muted hidden></video>
+        <section data-record-preview hidden>
+          <h2>На аватаре</h2>
+          <div class="avatar-stage" data-record-preview-stage></div>
+          <button type="button" class="button button-secondary" data-record-preview-play disabled>Воспроизвести</button>
+          <p data-record-preview-status role="status"></p>
+        </section>
+      </div>
+      <button class="button" type="submit" data-sign-save disabled>Отправить на проверку</button>
+      <p class="record-save-status" data-sign-status role="status"></p>
+      <noscript>Для обработки видео включите JavaScript.</noscript>
+    </form>
+
+    <section class="import-panel" id="imports">
+      <h2>Мои заявки</h2>
+      {% if request.GET.submitted and imports %}
+        <p class="message message-success" role="status">Жест отправлен на проверку.</p>
+      {% endif %}
+      <ul class="import-history">
+        {% for item in imports %}
+          <li>
+            <strong>{{ item.gloss }}</strong>
+            <span>{{ item.created_at|date:"d.m.Y" }} · {{ item.get_lang_display }}</span>
+            <span>{% if item.status == "review" %}{% if item.is_import %}На проверке у администратора{% else %}Ожидает решения эксперта{% endif %}{% elif item.status == "verified" %}В словаре{% else %}{{ item.get_status_display }}{% endif %}</span>
+            {% if item.comment %}<p>{{ item.comment }}</p>{% endif %}
+          </li>
+        {% empty %}<li>Здесь появятся отправленные жесты и решения по ним.</li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}{% vite_asset 'frontend/record-page.ts' %}{% endblock %}

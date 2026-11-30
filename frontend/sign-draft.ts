@@ -52,6 +52,7 @@ export type SubmitSignDraftOptions = {
   /** Слово очереди (D4): после создания жеста станет `recorded`. */
   unknownWordId?: number | null;
   filename?: string;
+  sourceVideo?: File | null;
   /** Подмена fetch для тестов; в браузере используется глобальный. */
   fetchImpl?: typeof fetch;
 };
@@ -130,6 +131,8 @@ export async function submitSignDraft(
     options.file,
     options.filename ?? "gesture.json.gz",
   );
+
+  if (options.sourceVideo) form.append("video", options.sourceVideo);
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (!fetchImpl) {

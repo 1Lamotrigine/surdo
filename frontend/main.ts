@@ -29,7 +29,37 @@ function setupConfirmButtons(): void {
   });
 }
 
+function setupTheme(): void {
+  const button = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
+  if (!button) return;
+  const root = document.documentElement;
+  const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => root.dataset.theme ? root.dataset.theme === "dark" : systemTheme.matches;
+  const refresh = () => {
+    const dark = isDark();
+    button.setAttribute("aria-pressed", String(dark));
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute(
+      "content",
+      dark ? "#13122c" : "#f7f6fc",
+    );
+  };
+  button.addEventListener("click", () => {
+    const theme = isDark() ? "light" : "dark";
+    root.dataset.theme = theme;
+    try {
+      localStorage.setItem("gesture-theme", theme);
+    } catch {
+      // Тема остаётся активной до перехода на другую страницу.
+    }
+    refresh();
+  });
+  systemTheme.addEventListener("change", refresh);
+  refresh();
+  button.hidden = false;
+}
+
 function init(): void {
+  setupTheme();
   markClientReady();
   setupConfirmButtons();
   // PWA (G1): манифест и service worker. Регистрация не критична для работы.

@@ -133,6 +133,15 @@ export class Avatar {
 
       this.setNeutralPose(vrm);
       this.setVrm(vrm);
+      // Skin bounds depend on the current world transforms of every joint.
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
+      vrm.scene.traverse((object) => {
+        if (object instanceof THREE.SkinnedMesh) {
+          object.computeBoundingBox();
+          object.computeBoundingSphere();
+        }
+      });
       this.frameCamera(vrm);
       this.onStatus?.("ready", "Модель загружена");
     } catch (error) {

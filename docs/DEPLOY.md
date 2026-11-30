@@ -152,3 +152,10 @@ gunzip -c backups/<дата>/db.sql.gz | docker compose exec -T db psql -U app a
 
 Каталог клипов — из `backups/<дата>/media` в volume `media` (через
 `docker compose cp`). Перед откатом остановите `web`, чтобы не писать в базу.
+
+### Видео заявок словаря
+
+Исходники заявок находятся в каталоге `clips/source/` внутри тома медиа.
+Сохраняйте их вместе с базой данных. При настройке внешнего прокси передавайте
+`/media/clips/*` в Django и сохраняйте проверку доступа на
+`/dictionary/review/<id>/video/`.
