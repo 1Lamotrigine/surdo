@@ -7,7 +7,7 @@ import { buildClipFixture } from "./clip.fixture";
 import { ClipPlayer } from "./clip-player";
 import { slovoSpace } from "./slovo-retarget";
 
-it.each([true, false])("переносит движение на правую руку (метка координат: %s)", async (marked) => {
+it.each([[true, false], [false, false], [true, true], [false, true]])("переносит движение на правую руку (метка: %s, VRM 0: %s)", async (marked, vrm0) => {
   const spine = new Object3D();
   const bones: Record<string, Object3D> = { spine };
   for (const [side, sign] of [["left", 1], ["right", -1]] as const) {
@@ -25,10 +25,17 @@ it.each([true, false])("переносит движение на правую р
     bones.rightHand.add(bone);
     bones[`right${finger}Proximal`] = bone;
   }
+  if (vrm0) {
+    const scene = new Object3D();
+    scene.add(spine);
+    scene.rotation.y = Math.PI;
+    for (const bone of Object.values(bones)) bone.position.multiply(new Vector3(-1, 1, -1));
+  }
   const rest = Object.fromEntries(Object.entries(bones).map(([name, bone]) => [
     name, { position: bone.position.toArray() },
   ]));
   const vrm = {
+    meta: { metaVersion: vrm0 ? "0" : "1" },
     humanoid: {
       normalizedRestPose: rest,
       resetNormalizedPose: () => {},

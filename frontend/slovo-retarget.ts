@@ -74,7 +74,10 @@ function localRotation(parent: Quaternion, rotation: Quaternion) {
 
 function restVector(vrm: VRM, name: VRMHumanBoneName): Vector3 {
   const position = vrm.humanoid.normalizedRestPose?.[name]?.position;
-  return position ? new Vector3().fromArray(position) : new Vector3();
+  if (!position) return new Vector3();
+  // Solve in the same forward-facing space as the captured landmarks.
+  const sign = vrm.meta?.metaVersion === "0" ? -1 : 1;
+  return new Vector3(sign * position[0], position[1], sign * position[2]);
 }
 
 export function retargetSlovo(
