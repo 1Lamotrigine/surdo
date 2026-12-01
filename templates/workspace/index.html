@@ -1,0 +1,5 @@
+{% load static %}<!doctype html><html lang="ru" data-theme="dark"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Жест · SQL Workspace</title><link rel="stylesheet" href="{% static 'workspace/editor.css' %}">
+<script defer src="{% static 'workspace/editor.js' %}"></script></head><body>
+{% csrf_token %}<main id="workbench" data-user="{{ user.pk }}" data-name="{{ user.name|default:user.email }}"></main></body></html>

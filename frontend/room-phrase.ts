@@ -86,6 +86,7 @@ export class RoomPhrasePlayer {
       try {
         this.avatar = new Avatar({
           container: avatarStage,
+          framing: avatarStage.hasAttribute("data-avatar-close") ? "close" : undefined,
           onStatus: (state, detail) => this.onAvatarStatus(state, detail),
         });
       } catch {

@@ -21,6 +21,7 @@ export type AvatarOptions = {
   modelUrl?: string;
   /** Цвет фона сцены (тёмный фон по умолчанию — FR-13). */
   background?: THREE.ColorRepresentation;
+  framing?: "close";
   /** Вызывается при смене состояния загрузки модели. */
   onStatus?: (status: AvatarStatus, detail?: string) => void;
 };
@@ -49,6 +50,7 @@ export class Avatar {
   readonly camera: THREE.PerspectiveCamera;
 
   private readonly container: HTMLElement;
+  private readonly framing: AvatarOptions["framing"];
   private readonly clock: THREE.Clock;
   private readonly loader: GLTFLoader;
   private readonly onStatus?: AvatarOptions["onStatus"];
@@ -58,6 +60,7 @@ export class Avatar {
 
   constructor(options: AvatarOptions) {
     this.container = options.container;
+    this.framing = options.framing;
     this.onStatus = options.onStatus;
     this.clock = new THREE.Clock();
 
@@ -199,17 +202,20 @@ export class Avatar {
     const bottom = box.min.y + height * FRAME_BOTTOM_RATIO;
     const top = box.min.y + height * FRAME_TOP_RATIO;
     const targetHeight = top - bottom;
+    const close = this.framing === "close";
     const centerY = (top + bottom) / 2;
 
     const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
     // Дистанция по вертикали: в кадр входит выбранная часть модели.
-    let distance = targetHeight / (2 * Math.tan(fovRad / 2));
+    const distanceForHeight = targetHeight / (2 * Math.tan(fovRad / 2));
     // Плюс проверка по горизонтали: руки в стороны не должны упираться в края.
     const armWidth = height * ARM_SPAN_RATIO;
     const halfHRad = Math.atan(Math.tan(fovRad / 2) * this.camera.aspect);
     const distanceForWidth = armWidth / (2 * Math.tan(halfHRad));
-    distance = Math.max(distance, distanceForWidth);
-    distance *= 1.08;
+    const distance = Math.max(
+      distanceForHeight * 1.08 / (close ? 1.12 : 1),
+      distanceForWidth * (close ? 1 : 1.08),
+    );
 
     this.camera.position.set(0, centerY, distance);
     this.camera.lookAt(0, centerY, 0);
