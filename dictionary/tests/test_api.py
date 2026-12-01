@@ -363,7 +363,7 @@ def test_create_sign_rejects_missing_queue_word(client, editor):
     assert Sign.objects.count() == 0
 
 
-def test_created_draft_appears_in_admin(client, editor, admin_user):
+def test_created_draft_appears_in_admin(client, editor, admin_user, mailoutbox):
     client.force_login(editor)
     created = client.post(
         reverse("api-sign-create"),
@@ -372,8 +372,14 @@ def test_created_draft_appears_in_admin(client, editor, admin_user):
     )
     assert created.status_code == 201
 
-    client.force_login(admin_user)
-    response = client.get(reverse("admin:dictionary_sign_changelist"))
+    changelist = reverse("admin:dictionary_sign_changelist")
+    challenge = client.post(
+        reverse("admin:login"),
+        {"username": admin_user.email, "password": "StrongPass-12345", "next": changelist},
+    )
+    code = mailoutbox[0].body.splitlines()[0].rsplit(" ", 1)[-1]
+    assert client.post(challenge.url, {"code": code}).url == changelist
+    response = client.get(changelist)
 
     assert response.status_code == 200
     assert "УЧЕБНИК" in response.content.decode()

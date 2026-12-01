@@ -36,3 +36,27 @@ class RegistrationForm(UserCreationForm):
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("Пользователь с таким email уже зарегистрирован.")
         return email
+
+
+class AdminEmailAuthenticationForm(EmailAuthenticationForm):
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if not user.is_staff:
+            raise forms.ValidationError(self.error_messages["invalid_login"], code="invalid_login")
+
+
+class ResetEmailForm(forms.Form):
+    email = forms.EmailField(
+        label="Email",
+        max_length=254,
+        widget=forms.EmailInput(attrs={"autocomplete": "email", "autofocus": True}),
+    )
+
+
+class EmailCodeForm(forms.Form):
+    code = forms.RegexField(
+        regex=r"\A[0-9]{6}\Z",
+        label="Код из письма",
+        error_messages={"invalid": "Введите 6 цифр из письма."},
+        widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "one-time-code"}),
+    )

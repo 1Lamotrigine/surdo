@@ -112,7 +112,10 @@ docker compose exec web python manage.py import_slovo /tmp/slovo_motion --lang r
 (`/accounts/register/`) создаёт пользователя с ролью `teacher`. Роли `editor`,
 `expert` и `admin` назначает администратор в Django Admin (`/admin/`).
 Начальный администратор создаётся командой `seed_admin`. Выход — POST на
-`/accounts/logout/`.
+`/accounts/logout/`. При входе администраторы и сотрудники с доступом в
+Django Admin дополнительно вводят одноразовый код из письма. Ссылка
+«Забыли пароль?» открывает сброс по email-коду для любого аккаунта.
+При локальном запуске с `DEBUG=True` код можно посмотреть в `make logs`.
 
 ## Комнаты
 

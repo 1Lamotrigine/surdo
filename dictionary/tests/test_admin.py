@@ -2,6 +2,7 @@
 
 import pytest
 from django.contrib import admin
+from django.urls import reverse
 
 from accounts.models import Role
 from dictionary.admin import (
@@ -30,6 +31,17 @@ def admin_user(django_user_model):
         password="StrongPass-12345",
         name="Администратор",
     )
+
+
+@pytest.fixture
+def admin_client(client, admin_user, mailoutbox):
+    response = client.post(
+        reverse("admin:login"),
+        {"username": admin_user.email, "password": "StrongPass-12345"},
+    )
+    code = mailoutbox[0].body.splitlines()[0].rsplit(" ", 1)[-1]
+    assert client.post(response.url, {"code": code}).url == reverse("admin:index")
+    return client
 
 
 @pytest.fixture
@@ -72,10 +84,10 @@ def test_models_are_registered_in_admin(model, admin_class):
 # --- Список, фильтр и поиск ------------------------------------------------
 
 
-def test_sign_changelist_shows_status_filter(client, admin_user, editor):
+def test_sign_changelist_shows_status_filter(admin_client, editor):
     Sign.objects.create(gloss="УЧЕБНИК", status=SignStatus.VERIFIED, recorded_by=editor)
     Sign.objects.create(gloss="ЧЕРНОВИК", status=SignStatus.DRAFT, recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get("/admin/dictionary/sign/")
 
@@ -89,10 +101,10 @@ def test_sign_changelist_shows_status_filter(client, admin_user, editor):
     assert "ЧЕРНОВИК" not in body
 
 
-def test_sign_search_by_gloss(client, admin_user, editor):
+def test_sign_search_by_gloss(admin_client, editor):
     Sign.objects.create(gloss="УЧЕБНИК", recorded_by=editor)
     Sign.objects.create(gloss="СТРАНИЦА", recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get("/admin/dictionary/sign/", {"q": "УЧЕБНИК"})
 
@@ -101,10 +113,10 @@ def test_sign_search_by_gloss(client, admin_user, editor):
     assert "СТРАНИЦА" not in body
 
 
-def test_unknown_word_list_orders_by_count(client, admin_user):
+def test_unknown_word_list_orders_by_count(admin_client):
     UnknownWord.objects.create(lemma="редкое", count=1)
     UnknownWord.objects.create(lemma="частое", count=9)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get("/admin/dictionary/unknownword/")
 
@@ -124,9 +136,9 @@ def _run_unknown_action(client, queryset_ids, action: str):
     )
 
 
-def test_admin_takes_word_in_work(client, admin_user):
+def test_admin_takes_word_in_work(admin_client):
     word = UnknownWord.objects.create(lemma="Иванов")
-    client.force_login(admin_user)
+    client = admin_client
 
     _run_unknown_action(client, [word.pk], "queue_words")
 
@@ -134,9 +146,9 @@ def test_admin_takes_word_in_work(client, admin_user):
     assert word.status == UnknownWordStatus.QUEUED
 
 
-def test_admin_marks_word_recorded(client, admin_user):
+def test_admin_marks_word_recorded(admin_client):
     word = UnknownWord.objects.create(lemma="Иванов", status=UnknownWordStatus.QUEUED)
-    client.force_login(admin_user)
+    client = admin_client
 
     _run_unknown_action(client, [word.pk], "mark_words_recorded")
 
@@ -144,9 +156,9 @@ def test_admin_marks_word_recorded(client, admin_user):
     assert word.status == UnknownWordStatus.RECORDED
 
 
-def test_admin_action_skips_forbidden_word_transition(client, admin_user):
+def test_admin_action_skips_forbidden_word_transition(admin_client):
     word = UnknownWord.objects.create(lemma="Иванов")  # new
-    client.force_login(admin_user)
+    client = admin_client
 
     response = _run_unknown_action(client, [word.pk], "mark_words_recorded")
 
@@ -158,12 +170,12 @@ def test_admin_action_skips_forbidden_word_transition(client, admin_user):
 # --- Просмотр клипа --------------------------------------------------------
 
 
-def test_sign_change_page_links_to_clip(client, admin_user, editor):
+def test_sign_change_page_links_to_clip(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", recorded_by=editor)
     clip = SignClip.objects.create(
         sign=sign, file="clips/a.json.gz", frames=54, size_bytes=2048
     )
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get(f"/admin/dictionary/sign/{sign.pk}/change/")
 
@@ -172,9 +184,9 @@ def test_sign_change_page_links_to_clip(client, admin_user, editor):
     assert f"/media/clips/{clip.pk}.json.gz" in body
 
 
-def test_sign_change_page_without_clip(client, admin_user, editor):
+def test_sign_change_page_without_clip(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get(f"/admin/dictionary/sign/{sign.pk}/change/")
 
@@ -182,10 +194,10 @@ def test_sign_change_page_without_clip(client, admin_user, editor):
     assert "Клипа пока нет" in response.content.decode()
 
 
-def test_sign_clip_changelist(client, admin_user, editor):
+def test_sign_clip_changelist(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", recorded_by=editor)
     SignClip.objects.create(sign=sign, file="clips/a.json.gz", frames=54)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get("/admin/dictionary/signclip/")
 
@@ -206,9 +218,9 @@ def _run_action(client, queryset_ids, action: str):
     )
 
 
-def test_admin_submits_draft_for_review(client, admin_user, editor):
+def test_admin_submits_draft_for_review(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = _run_action(client, [sign.pk], "submit_for_review_action")
 
@@ -217,9 +229,9 @@ def test_admin_submits_draft_for_review(client, admin_user, editor):
     assert sign.status == SignStatus.REVIEW
 
 
-def test_admin_action_verifies_review_sign(client, admin_user, editor):
+def test_admin_action_verifies_review_sign(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", status=SignStatus.REVIEW, recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     _run_action(client, [sign.pk], "verify_action")
 
@@ -228,9 +240,9 @@ def test_admin_action_verifies_review_sign(client, admin_user, editor):
     assert DictionaryVersion.current(Language.RSL).number == 1
 
 
-def test_admin_action_rejects_review_sign(client, admin_user, editor):
+def test_admin_action_rejects_review_sign(admin_client, editor):
     sign = Sign.objects.create(gloss="УЧЕБНИК", status=SignStatus.REVIEW, recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     _run_action(client, [sign.pk], "reject_action")
 
@@ -238,10 +250,10 @@ def test_admin_action_rejects_review_sign(client, admin_user, editor):
     assert sign.status == SignStatus.REJECTED
 
 
-def test_admin_action_skips_forbidden_transition(client, admin_user, editor):
+def test_admin_action_skips_forbidden_transition(admin_client, editor):
     """Утвердить черновик нельзя: действие пропускает жест и не падает."""
     sign = Sign.objects.create(gloss="УЧЕБНИК", status=SignStatus.DRAFT, recorded_by=editor)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = _run_action(client, [sign.pk], "verify_action")
 
@@ -254,18 +266,18 @@ def test_admin_action_skips_forbidden_transition(client, admin_user, editor):
 # --- Версии словаря в админке ----------------------------------------------
 
 
-def test_dictionary_version_is_read_only(client, admin_user):
-    client.force_login(admin_user)
+def test_dictionary_version_is_read_only(admin_client):
+    client = admin_client
 
     response = client.get("/admin/dictionary/dictionaryversion/add/")
 
     assert response.status_code == 403
 
 
-def test_dictionary_version_changelist_marks_current(client, admin_user):
+def test_dictionary_version_changelist_marks_current(admin_client):
     DictionaryVersion.objects.create(lang=Language.RSL, number=1)
     DictionaryVersion.objects.create(lang=Language.RSL, number=2)
-    client.force_login(admin_user)
+    client = admin_client
 
     response = client.get("/admin/dictionary/dictionaryversion/")
 

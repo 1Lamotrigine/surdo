@@ -42,6 +42,16 @@ cp .env.example .env
 | `DB_PASSWORD` | пароль базы (и тот же в `DATABASE_URL`) |
 | `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_NAME` | начальный администратор |
 | `RETENTION_DAYS` | срок хранения данных, ориентир `90` |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | реквизиты SMTP-провайдера |
+| `DEFAULT_FROM_EMAIL` | адрес отправителя, разрешённый провайдером |
+| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | STARTTLS (обычно 587) или SSL (обычно 465), по настройкам провайдера |
+
+Настройте доставку почты перед обновлением приложения. Для входа администраторов
+и сотрудников с доступом в Django Admin требуется код, отправленный на email аккаунта.
+Этот же SMTP-сервис используется для сброса пароля. При `DEBUG=True` Django
+по умолчанию выводит письма в лог web. Чтобы отправлять реальные письма
+в этом режиме, укажите `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`.
+
 
 LLM и распознавание речи необязательны: без `LLM_MODEL`/`LLM_API_KEY` работает
 упрощённый режим, а ASR подключается моделью `WHISPER_MODEL`.

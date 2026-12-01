@@ -128,6 +128,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/dictionary/") || url.pathname.startsWith("/workspace/")) return;
 
   if (url.pathname.startsWith("/static/workspace/")) return;
+  if (/^\/(accounts|admin)\//.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request));
