@@ -107,3 +107,8 @@ shell:
 
 createsuperuser:
 	$(COMPOSE) exec web python manage.py createsuperuser
+
+.PHONY: run-local
+run-local: .env
+	DATABASE_URL="postgres://app:$(DB_PASSWORD)@127.0.0.1:55432/app" REDIS_URL="" \
+		DJANGO_VITE_DEV_MODE=False $(PYTHON) manage.py runserver 127.0.0.1:8000

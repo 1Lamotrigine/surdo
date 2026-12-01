@@ -37,7 +37,9 @@ def register(request: HttpRequest):
 class EmailCodeLoginView(LoginView):
     def form_valid(self, form):
         user = form.get_user()
-        if not email_codes.requires_email_code(user):
+        if not email_codes.requires_email_code(user) or email_codes.local_admin_without_code(
+            self.request, user
+        ):
             self.request.session.pop(ADMIN_PENDING, None)
             return super().form_valid(form)
 

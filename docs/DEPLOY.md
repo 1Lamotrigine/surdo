@@ -42,16 +42,27 @@ cp .env.example .env
 | `DB_PASSWORD` | пароль базы (и тот же в `DATABASE_URL`) |
 | `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_NAME` | начальный администратор |
 | `RETENTION_DAYS` | срок хранения данных, ориентир `90` |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | реквизиты SMTP-провайдера |
-| `DEFAULT_FROM_EMAIL` | адрес отправителя, разрешённый провайдером |
+| `EMAIL_PROVIDER` | `gmail` (STARTTLS, порт 587), `mailru` (SSL, порт 465) или пустое значение для произвольного SMTP |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | полный адрес отправителя и пароль приложения или реквизиты провайдера |
+| `EMAIL_HOST`, `EMAIL_PORT` | сервер и порт для произвольного SMTP или переопределение настроек провайдера |
+| `DEFAULT_FROM_EMAIL` | адрес отправителя, по умолчанию `EMAIL_HOST_USER` |
 | `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | STARTTLS (обычно 587) или SSL (обычно 465), по настройкам провайдера |
 
 Настройте доставку почты перед обновлением приложения. Для входа администраторов
 и сотрудников с доступом в Django Admin требуется код, отправленный на email аккаунта.
-Этот же SMTP-сервис используется для сброса пароля. При `DEBUG=True` Django
-по умолчанию выводит письма в лог web. Чтобы отправлять реальные письма
-в этом режиме, укажите `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`.
+Этот же SMTP-сервис используется для сброса пароля и отправляет письма на
+адреса получателей любых почтовых доменов. При `DEBUG=True` без реквизитов
+SMTP письма выводятся в лог. После изменения `.env` пересоздайте контейнер web.
 
+Для Gmail включите двухэтапную проверку Google и добавьте
+[пароль приложения](https://myaccount.google.com/apppasswords) в
+`EMAIL_HOST_PASSWORD`. Для Mail.ru используйте
+[пароль внешнего приложения](https://help.mail.ru/mail/faq/password/external/).
+
+Для разработки можно указать один email суперпользователя в
+`LOCAL_ADMIN_WITHOUT_2FA`. Исключение действует только при `DEBUG=True` и прямом
+подключении к Django на loopback без прокси. Запуск с локальной базой Compose
+для этого режима приведён в README.
 
 LLM и распознавание речи необязательны: без `LLM_MODEL`/`LLM_API_KEY` работает
 упрощённый режим, а ASR подключается моделью `WHISPER_MODEL`.

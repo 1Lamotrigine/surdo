@@ -102,3 +102,40 @@ def test_mail_failure_fails_closed_for_admin(client, django_user_model, monkeypa
     assert response.status_code == 200
     assert "_auth_user_id" not in client.session
     assert client.get(reverse("admin:index")).status_code == 302
+
+
+@pytest.mark.parametrize(
+    ("debug", "request_headers", "skip_code"),
+    [
+        (True, {}, True),
+        (True, {"REMOTE_ADDR": "192.0.2.1"}, False),
+        (True, {"HTTP_X_FORWARDED_FOR": "192.0.2.1"}, False),
+        (False, {}, False),
+    ],
+)
+def test_local_admin_exception(
+    client, django_user_model, mailoutbox, settings, debug, request_headers, skip_code
+):
+    settings.DEBUG = debug
+    settings.LOCAL_ADMIN_WITHOUT_2FA = "admin@admin.admin"
+    user = django_user_model.objects.create_superuser(
+        settings.LOCAL_ADMIN_WITHOUT_2FA, OLD_PASSWORD, name="admin"
+    )
+    response = client.post(
+        reverse("admin:login"),
+        {"username": user.email, "password": OLD_PASSWORD},
+        HTTP_HOST="localhost",
+        **request_headers,
+    )
+    if skip_code:
+        assert response.url == reverse("admin:index")
+        assert not mailoutbox
+        assert client.get(response.url, HTTP_HOST="localhost").status_code == 200
+        assert (
+            client.get(response.url, HTTP_HOST="localhost", REMOTE_ADDR="192.0.2.1").status_code
+            == 302
+        )
+    else:
+        assert response.url == reverse("accounts:admin-code")
+        assert len(mailoutbox) == 1
+        assert "_auth_user_id" not in client.session

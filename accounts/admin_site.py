@@ -7,16 +7,17 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 
-from accounts.email_codes import account_state
+from accounts.email_codes import account_state, local_admin_without_code
 from accounts.forms import AdminEmailAuthenticationForm
 from accounts.views import ADMIN_VERIFIED, EmailCodeLoginView
 
 
 class EmailCodeAdminSite(AdminSite):
     def has_permission(self, request):
-        return super().has_permission(request) and request.session.get(
-            ADMIN_VERIFIED
-        ) == account_state(request.user)
+        return super().has_permission(request) and (
+            request.session.get(ADMIN_VERIFIED) == account_state(request.user)
+            or local_admin_without_code(request, request.user)
+        )
 
     @method_decorator(never_cache)
     @login_not_required

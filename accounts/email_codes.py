@@ -4,8 +4,10 @@ import logging
 import secrets
 from datetime import timedelta
 from smtplib import SMTPException
+from urllib.parse import urlsplit
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
@@ -24,6 +26,20 @@ MAX_ATTEMPTS = 5
 
 def requires_email_code(user):
     return user.is_staff or user.is_admin
+
+
+def local_admin_without_code(request, user):
+    return (
+        settings.DEBUG
+        and user.is_superuser
+        and user.email.lower() == settings.LOCAL_ADMIN_WITHOUT_2FA
+        and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
+        and urlsplit(f"//{request.get_host()}").hostname in {"localhost", "127.0.0.1", "::1"}
+        and not any(
+            header in request.META
+            for header in ("HTTP_FORWARDED", "HTTP_X_FORWARDED_FOR", "HTTP_X_FORWARDED_HOST")
+        )
+    )
 
 
 def account_state(user):
