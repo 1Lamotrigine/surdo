@@ -4,7 +4,6 @@ __pycache__/
 .venv/
 .env
 media/
-workspace-data/
 staticfiles/
 static/dist/
 # Исходники модели/анимаций (бинарные, не коммитим; см. assets/README.md).

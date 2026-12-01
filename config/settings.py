@@ -203,10 +203,6 @@ DJANGO_VITE = {
     }
 }
 
-SQL_WORKSPACE_ROOT = Path(
-    os.environ.get("SQL_WORKSPACE_ROOT") or BASE_DIR / "workspace-data"
-).resolve()
-
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
 

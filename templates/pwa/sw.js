@@ -68,10 +68,8 @@ self.addEventListener("activate", (event) => {
 async function handleNavigation(request) {
   try {
     const response = await fetch(request);
-    if (!/\bno-store\b/i.test(response.headers.get("Cache-Control") || "")) {
-      const cache = await caches.open(RUNTIME_CACHE);
-      cache.put(request, response.clone());
-    }
+    const cache = await caches.open(RUNTIME_CACHE);
+    cache.put(request, response.clone());
     return response;
   } catch (error) {
     const cached = await caches.match(request);
@@ -101,8 +99,7 @@ async function handleCacheFirst(request, cacheName, { revalidate = false } = {})
   try {
     const response = await fetch(request);
     // Складываем только успешные ответы (не 404 и не ошибки сервера).
-    if (response.ok && !response.redirected &&
-        !response.headers.get("Content-Type")?.includes("text/html")) {
+    if (response.ok) {
       cache.put(request, response.clone());
     }
     return response;
@@ -125,9 +122,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/dictionary/") || url.pathname.startsWith("/workspace/")) return;
-
-  if (url.pathname.startsWith("/static/workspace/")) return;
+  if (url.pathname.startsWith("/dictionary/")) return;
 
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request));
@@ -141,9 +136,8 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (STATIC_PATH.test(url.pathname)) {
-    // Vite использует хэши в именах. Остальную статику обновляем из сети.
-    const versioned = url.pathname.startsWith("/static/dist/");
-    event.respondWith(handleCacheFirst(request, RUNTIME_CACHE, { revalidate: !versioned }));
+    // У статики имя содержит хэш сборки, поэтому кэш тоже безопасен.
+    event.respondWith(handleCacheFirst(request, RUNTIME_CACHE));
   }
 });
 

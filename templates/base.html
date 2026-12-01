@@ -22,7 +22,6 @@
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     {% vite_hmr_client %}
     {% vite_asset 'frontend/main.ts' %}
-    {% block extra_head %}{% endblock %}
   </head>
   <body>
     <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -30,13 +29,10 @@
       <div class="wrap header-inner">
         <a class="brand" href="{% url 'home' %}">Жест</a>
         {% if user.is_authenticated %}
-          <nav class="site-nav" aria-label="Разделы сайта">
+          <nav class="site-nav" aria-label="Словарь">
             <a href="{% url 'dictionary:import' %}"{% if request.resolver_match.url_name == "import" %} aria-current="page"{% endif %}>Предложить жест</a>
             {% if user.is_admin or user.is_expert %}
               <a href="{% url 'dictionary:review-queue' %}"{% if request.resolver_match.url_name == "review-queue" or request.resolver_match.url_name == "review-sign" %} aria-current="page"{% endif %}>Проверка жестов</a>
-            {% endif %}
-            {% if user.is_active and user.is_admin %}
-              <a href="{% url 'sql-workspace' %}"{% if request.resolver_match.url_name == "sql-workspace" %} aria-current="page"{% endif %}>SQL Workspace</a>
             {% endif %}
           </nav>
         {% endif %}

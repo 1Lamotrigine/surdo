@@ -73,7 +73,6 @@ services:
         condition: service_healthy
     volumes:
       - media:/app/media
-      - workspace_data:/app/workspace-data
       # Кэш моделей Whisper/VAD: переживает пересборку образа, поэтому веса
       # не скачиваются заново при каждом `up --build`.
       - hfcache:/home/app/.cache
@@ -123,7 +122,6 @@ services:
 
 volumes:
   pgdata:
-  workspace_data:
   media:
   hfcache:
   caddy_data:

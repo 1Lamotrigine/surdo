@@ -159,7 +159,3 @@ gunzip -c backups/<дата>/db.sql.gz | docker compose exec -T db psql -U app a
 Сохраняйте их вместе с базой данных. При настройке внешнего прокси передавайте
 `/media/clips/*` в Django и сохраняйте проверку доступа на
 `/dictionary/review/<id>/video/`.
-
-### Хранилище SQL Workspace
-
-Консоль использует PostgreSQL проекта. При старте Compose создаёт роль gesture_workspace с правом записи в схему workspace и таблицы приложений rooms, dictionary и pipeline. Для собственной роли задайте WORKSPACE_DATABASE_URL. Интерфейс доступен администраторам по /workspace/. Старые SQLite-файлы остаются в томе workspace_data.

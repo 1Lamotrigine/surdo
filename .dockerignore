@@ -3,7 +3,6 @@
 .git
 .gitignore
 media
-workspace-data
 staticfiles
 static/dist
 __pycache__
