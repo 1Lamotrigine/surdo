@@ -208,7 +208,7 @@ MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
 
 # VRM-модель аватара (C1). Пусто — тестовая страница откроется без модели:
 # файл модели выбирает человек (ТЗ 15.3), URL задаётся здесь или в поле на странице.
-AVATAR_MODEL_URL = os.environ.get("AVATAR_MODEL_URL", "/static/models/mira.vrm")
+AVATAR_MODEL_URL = os.environ.get("AVATAR_MODEL_URL", "/static/models/AvatarSample_D.vrm")
 
 # Модель поставляется со статикой и может быть заменена через окружение.
 MEDIAPIPE_HOLISTIC_MODEL_URL = os.environ.get(

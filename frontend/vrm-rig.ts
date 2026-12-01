@@ -75,15 +75,22 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+// Ретаргет работает в системе координат VRM 1.0. VRM 0.x развёрнут
+// вокруг Y на 180°, поэтому локальные оси X и Z имеют обратный знак.
+function vrmHorizontalAxisSign(vrm: VRM): number {
+  return vrm.meta?.metaVersion === "0" ? -1 : 1;
+}
+
 /** Повернуть кость VRM по углам ретаргета (порядок XYZ, как у Kalidokit). */
 function applyBoneRotation(vrm: VRM, name: VrmBone, rotation: Vec3, clampRad = Math.PI): void {
   const bone = vrm.humanoid.getNormalizedBoneNode(name);
   if (!bone) return;
 
+  const axisSign = vrmHorizontalAxisSign(vrm);
   _euler.set(
-    clamp(rotation.x, -clampRad, clampRad),
+    axisSign * clamp(rotation.x, -clampRad, clampRad),
     clamp(rotation.y, -clampRad, clampRad),
-    clamp(rotation.z, -clampRad, clampRad),
+    axisSign * clamp(rotation.z, -clampRad, clampRad),
     "XYZ",
   );
   _quat.setFromEuler(_euler);
@@ -118,7 +125,8 @@ function applyBones(vrm: VRM, bones: BonePose): void {
   if (hips) {
     const rest = hipsRestPosition(vrm);
     // Смещение малое: x в Kalidokit доходит до ±0.5, поэтому масштаб 0.1.
-    const dx = bones.Hips.position.x * 0.1;
+    const axisSign = vrmHorizontalAxisSign(vrm);
+    const dx = axisSign * bones.Hips.position.x * 0.1;
     const dy = bones.Hips.position.y * 0.1;
     if (rest) {
       hips.position.set(rest.x + dx, rest.y + dy, rest.z);
@@ -129,9 +137,9 @@ function applyBones(vrm: VRM, bones: BonePose): void {
     }
     const rotation = bones.Hips.rotation;
     _euler.set(
-      clamp(rotation.x, -Math.PI, Math.PI),
+      axisSign * clamp(rotation.x, -Math.PI, Math.PI),
       clamp(rotation.y, -Math.PI, Math.PI),
-      clamp(rotation.z, -Math.PI, Math.PI),
+      axisSign * clamp(rotation.z, -Math.PI, Math.PI),
       "XYZ",
     );
     _quat.setFromEuler(_euler);

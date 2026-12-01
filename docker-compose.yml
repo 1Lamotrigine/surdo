@@ -63,7 +63,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://app:${DB_PASSWORD:-change-me}@db:5432/app}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       DJANGO_VITE_DEV_MODE: "False"
-      AVATAR_MODEL_URL: ${AVATAR_MODEL_URL:-/static/models/mira.vrm}
+      AVATAR_MODEL_URL: ${AVATAR_MODEL_URL:-/static/models/AvatarSample_D.vrm}
       MEDIAPIPE_HOLISTIC_MODEL_URL: ${MEDIAPIPE_HOLISTIC_MODEL_URL:-/static/models/holistic_landmarker.task}
       ASR_WARMUP: "1"
     depends_on:

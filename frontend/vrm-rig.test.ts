@@ -21,7 +21,7 @@ type FakeVrm = {
 };
 
 /** Собрать заглушку VRM с костями и выражениями. */
-function makeFakeVrm(boneNames: string[], hipsRestY = 1.04): FakeVrm {
+function makeFakeVrm(boneNames: string[], hipsRestY = 1.04, metaVersion = "1"): FakeVrm {
   const bones = new Map<string, THREE.Object3D>();
   for (const name of boneNames) {
     const node = new THREE.Object3D();
@@ -61,7 +61,7 @@ function makeFakeVrm(boneNames: string[], hipsRestY = 1.04): FakeVrm {
     },
   };
 
-  const vrm = { humanoid, expressionManager } as unknown as VRM;
+  const vrm = { humanoid, expressionManager, meta: { metaVersion } } as unknown as VRM;
   return { vrm, bones, expressions, get resetPoseCalls() { return state.resetPoseCalls; } } as FakeVrm;
 }
 
@@ -280,4 +280,17 @@ describe("resetToNeutral", () => {
     expect(rightArm.y).toBeLessThan(-0.5); // правое плечо смотрит вниз
     expect(leftArm.y).toBeLessThan(-0.5); // левое плечо смотрит вниз
   });
+});
+
+it("uses the VRM 0.x axes for both the relaxed pose and clip frames", () => {
+  const { vrm, bones } = makeFakeVrm(ALL_BONES, 1.04, "0");
+
+  resetToNeutral(vrm);
+  expect(bones.get("leftUpperArm")?.rotation.z).toBeCloseTo(THREE.MathUtils.degToRad(80));
+  expect(bones.get("rightUpperArm")?.rotation.z).toBeCloseTo(THREE.MathUtils.degToRad(-80));
+
+  applyRetargetedFrame(vrm, frameWithBones());
+  expect(bones.get("rightUpperArm")?.rotation.x).toBeCloseTo(-0.5);
+  expect(bones.get("rightLowerArm")?.rotation.y).toBeCloseTo(0.4);
+  expect(bones.get("hips")?.position.x).toBeCloseTo(-0.02);
 });
