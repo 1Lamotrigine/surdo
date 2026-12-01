@@ -113,7 +113,7 @@ def test_teacher_cannot_open_admin(client, django_user_model):
     assert reverse("admin:login") in response.url
 
 
-def test_authenticated_admin_without_code_is_blocked(client, django_user_model):
+def test_admin_role_opens_admin(client, django_user_model):
     user = django_user_model.objects.create_superuser(
         email="admin@example.com",
         password="StrongPass-12345",
@@ -123,11 +123,10 @@ def test_authenticated_admin_without_code_is_blocked(client, django_user_model):
 
     response = client.get(reverse("admin:index"))
 
-    assert response.status_code == 302
-    assert reverse("admin:login") in response.url
+    assert response.status_code == 200
 
 
-def test_admin_can_log_in_with_email(client, django_user_model, mailoutbox):
+def test_admin_can_log_in_with_email(client, django_user_model):
     django_user_model.objects.create_superuser(
         email="admin@example.com",
         password="StrongPass-12345",
@@ -140,11 +139,4 @@ def test_admin_can_log_in_with_email(client, django_user_model, mailoutbox):
     )
 
     assert response.status_code == 302
-    assert response.url == reverse("accounts:admin-code")
-    assert "_auth_user_id" not in client.session
-    assert client.get(reverse("admin:index")).status_code == 302
-    code = mailoutbox[0].body.splitlines()[0].rsplit(" ", 1)[-1]
-    response = client.post(response.url, {"code": code})
     assert response.url == reverse("admin:index")
-    assert client.get(response.url).status_code == 200
-    assert client.post(reverse("accounts:admin-code"), {"code": code}).url == reverse("admin:login")

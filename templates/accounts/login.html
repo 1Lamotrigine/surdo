@@ -5,14 +5,10 @@
 {% block content %}
   <section class="auth-card">
     <p class="eyebrow">Аккаунт</p>
-    <h1>{% if admin_login %}Вход в админку{% else %}Вход{% endif %}</h1>
-    {% if admin_login %}
-    <p class="lead">Введите email и пароль. Затем мы отправим код на вашу почту.</p>
-    {% else %}
+    <h1>Вход</h1>
     <p class="lead">
       Вход по email и паролю для преподавателей, редакторов словаря и экспертов-носителей.
     </p>
-    {% endif %}
 
     <form class="auth-form" method="post" novalidate>
       {% csrf_token %}
@@ -21,11 +17,8 @@
       <button class="button" type="submit">Войти</button>
     </form>
 
-    <p class="auth-switch"><a href="{% url 'accounts:password-reset' %}">Забыли пароль?</a></p>
-    {% if not admin_login %}
     <p class="auth-switch">
       Нет аккаунта? <a href="{% url 'accounts:register' %}">Зарегистрироваться</a>.
     </p>
-    {% endif %}
   </section>
 {% endblock %}

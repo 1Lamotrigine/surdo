@@ -95,29 +95,3 @@ class User(AbstractUser):
 
     def has_role(self, *roles: str) -> bool:
         return self.role in roles
-
-
-class EmailChallenge(models.Model):
-    class Purpose(models.TextChoices):
-        ADMIN_LOGIN = "admin_login"
-        PASSWORD_RESET = "password_reset"
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE)
-    purpose = models.CharField(max_length=14, choices=Purpose.choices)
-    nonce = models.UUIDField()
-    digest = models.CharField(max_length=64)
-    account_state = models.CharField(max_length=64)
-    expires_at = models.DateTimeField()
-    window_started_at = models.DateTimeField()
-    sent_at = models.DateTimeField()
-    sends = models.PositiveSmallIntegerField(default=0)
-    attempts = models.PositiveSmallIntegerField(default=0)
-    verified = models.BooleanField(default=False)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=("user", "purpose"), name="unique_email_challenge"),
-        ]
-
-    def __str__(self):
-        return f"{self.purpose} ({self.user_id})"

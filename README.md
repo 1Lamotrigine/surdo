@@ -112,15 +112,7 @@ docker compose exec web python manage.py import_slovo /tmp/slovo_motion --lang r
 (`/accounts/register/`) создаёт пользователя с ролью `teacher`. Роли `editor`,
 `expert` и `admin` назначает администратор в Django Admin (`/admin/`).
 Начальный администратор создаётся командой `seed_admin`. Выход — POST на
-`/accounts/logout/`. При входе администраторы и сотрудники с доступом в
-Django Admin дополнительно вводят одноразовый код из письма. Ссылка
-«Забыли пароль?» открывает сброс по email-коду для любого аккаунта.
-При запуске в Docker с `DEBUG=True` и без SMTP код можно посмотреть в `make logs`.
-
-Для локального входа без кода укажите email одного суперпользователя в
-`LOCAL_ADMIN_WITHOUT_2FA` в `.env` и запустите Django напрямую через
-`make run-local`. Админка будет доступна по `http://127.0.0.1:8000/admin/`.
-База Compose должна быть запущена (`docker compose up -d db`).
+`/accounts/logout/`.
 
 ## Комнаты
 

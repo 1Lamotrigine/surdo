@@ -28,7 +28,7 @@ ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],web")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
 INSTALLED_APPS = [
-    "accounts.apps.EmailCodeAdminConfig",
+    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -160,7 +160,9 @@ CLIP_MAX_SIZE_BYTES = int(os.environ.get("CLIP_MAX_SIZE_BYTES", str(2 * 1024 * 1
 CLIP_MAX_FRAMES = int(os.environ.get("CLIP_MAX_FRAMES", "300"))
 CLIP_DEFAULT_FPS = int(os.environ.get("CLIP_DEFAULT_FPS", "30"))
 # Анимационные клипы (H1): готовая анимация VRMA/glTF вместо landmarks.
-CLIP_MAX_ANIMATION_BYTES = int(os.environ.get("CLIP_MAX_ANIMATION_BYTES", str(20 * 1024 * 1024)))
+CLIP_MAX_ANIMATION_BYTES = int(
+    os.environ.get("CLIP_MAX_ANIMATION_BYTES", str(20 * 1024 * 1024))
+)
 # У анимационных клипов нет кадров: FPS хранится для единообразия и UI.
 ANIMATION_DEFAULT_FPS = int(os.environ.get("ANIMATION_DEFAULT_FPS", "30"))
 
@@ -224,32 +226,6 @@ AUTH_USER_MODEL = "accounts.User"
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "home"
-
-LOCAL_ADMIN_WITHOUT_2FA = os.environ.get("LOCAL_ADMIN_WITHOUT_2FA", "").strip().lower()
-
-EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "").strip().lower()
-MAIL_PROVIDERS = {
-    "gmail": ("smtp.gmail.com", 587, False),
-    "mailru": ("smtp.mail.ru", 465, True),
-}
-default_email_host, default_email_port, default_email_ssl = MAIL_PROVIDERS.get(
-    EMAIL_PROVIDER, ("localhost", 587, False)
-)
-EMAIL_HOST = os.environ.get("EMAIL_HOST") or default_email_host
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT") or default_email_port)
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", default_email_ssl)
-EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", not EMAIL_USE_SSL)
-EMAIL_TIMEOUT = 10
-DEFAULT_FROM_EMAIL = (
-    os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "webmaster@localhost"
-)
-EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND") or (
-    "django.core.mail.backends.console.EmailBackend"
-    if DEBUG and not (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD)
-    else "django.core.mail.backends.smtp.EmailBackend"
-)
 
 WHITENOISE_AUTOREFRESH = DEBUG
 WHITENOISE_USE_FINDERS = DEBUG
