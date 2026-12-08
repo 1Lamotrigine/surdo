@@ -7,7 +7,7 @@ from django.http import Http404
 from django.urls import include, path
 from django.views.static import serve
 
-from config import pwa, views, workspace
+from config import pwa, views
 from dictionary.api import create_sign_api, dictionary_api, review_sign_api
 from dictionary.views import clip_file
 from pipeline.api import phrase_api, text_api
@@ -23,6 +23,7 @@ urlpatterns = [
     path(pwa.MANIFEST_FILENAME, pwa.manifest, name="pwa-manifest"),
     path(pwa.SW_FILENAME, pwa.service_worker, name="pwa-service-worker"),
     path("accounts/", include("accounts.urls")),
+    path("manage/", include("config.panel_urls")),
     path("rooms/", include("rooms.urls")),
     path("dictionary/", include("dictionary.urls")),
     path("", include("rooms.student_urls")),
@@ -41,8 +42,6 @@ urlpatterns = [
         clip_file,
         name="clip-file-animation",
     ),
-    path("workspace/", workspace.sql_workspace, name="sql-workspace"),
-    path("workspace/query/", workspace.query, name="workspace-query"),
     path("admin/", admin.site.urls),
 ]
 

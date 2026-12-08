@@ -1,0 +1,71 @@
+{% extends "panel/base_panel.html" %}
+
+{% block title %}Проверка жестов · Админка{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Модерация</p>
+      <h1>Жесты на проверке</h1>
+      <p class="lead">Заявки пользователей с автоматической проверкой на дубликаты в словаре.</p>
+    </div>
+  </header>
+
+  {% if rows %}
+    <ul class="panel-review-list">
+      {% for row in rows %}
+        {% with sign=row.sign %}
+          <li class="panel-card panel-review-card">
+            <div class="panel-review-main">
+              <div class="panel-list-title">
+                <a class="panel-row-link panel-gloss-lg" href="{% url 'panel:sign-detail' sign_id=sign.pk %}">{{ sign.gloss }}</a>
+                <span class="pill pill-neutral">{{ sign.get_lang_display }}</span>
+                {% if sign.source_video %}<span class="pill pill-neutral">Есть видео</span>{% endif %}
+              </div>
+              <p class="panel-meta">
+                {% if sign.recorded_by %}Автор: {{ sign.recorded_by.display_name }} · {% endif %}
+                {{ sign.created_at|date:"d.m.Y H:i" }}
+              </p>
+              {% if sign.description %}<p class="panel-meta">{{ sign.description }}</p>{% endif %}
+
+              {% if row.duplicates %}
+                <div class="dup-inline-list">
+                  {% for dup in row.duplicates %}
+                    <a class="pill {% if dup.match_type == 'exact' %}pill-danger{% else %}pill-warning{% endif %}"
+                       href="{% url 'panel:sign-detail' sign_id=dup.id %}">
+                      {% if dup.match_type == 'exact' %}
+                        Точный дубликат: {{ dup.gloss }} ({{ dup.status_label }})
+                      {% else %}
+                        Похожий: {{ dup.gloss }} · {{ dup.similarity }}% ({{ dup.status_label }})
+                      {% endif %}
+                    </a>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <div class="dup-inline-list">
+                  <span class="pill pill-success">Дубликатов в словаре не найдено</span>
+                </div>
+              {% endif %}
+            </div>
+
+            <div class="panel-row-actions">
+              <a class="button button-small" href="{% url 'panel:sign-detail' sign_id=sign.pk %}">Проверить</a>
+              <form method="post" action="{% url 'panel:sign-delete' sign_id=sign.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'panel:reviews' %}">
+                <button class="button button-small button-danger-ghost" type="submit"
+                        data-confirm="Удалить заявку «{{ sign.gloss }}» навсегда?">
+                  Удалить
+                </button>
+              </form>
+            </div>
+          </li>
+        {% endwith %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="panel-card">
+      <p class="panel-empty">Очередь проверки пуста — все предложенные жесты уже рассмотрены.</p>
+    </div>
+  {% endif %}
+{% endblock %}

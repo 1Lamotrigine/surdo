@@ -1,56 +1,28 @@
-"""Регистрация, вход, выход и доступ к админке."""
+"""Вход, выход, отсутствие публичной регистрации, смена временного пароля и админка."""
+
+import re
 
 import pytest
 from django.urls import reverse
 
 from accounts.models import Role
+from accounts.services import create_user_with_temp_password, reset_user_password
 
 pytestmark = pytest.mark.django_db
 
 
-def test_registration_creates_teacher_and_logs_in(client, django_user_model):
-    response = client.post(
-        reverse("accounts:register"),
-        {
-            "name": "Иван Петров",
-            "email": "Ivan@Example.COM",
-            "password1": "StrongPass-12345",
-            "password2": "StrongPass-12345",
-        },
-    )
-
-    assert response.status_code == 302
-    assert response.url == reverse("home")
-    user = django_user_model.objects.get(email="ivan@example.com")
-    assert user.role == Role.TEACHER
-    assert user.check_password("StrongPass-12345")
-    assert client.session["_auth_user_id"] == str(user.pk)
+def test_public_registration_is_removed(client):
+    assert client.get("/accounts/register/").status_code == 404
+    assert client.post("/accounts/register/", {}).status_code == 404
+    login_html = client.get(reverse("accounts:login")).content.decode()
+    home_html = client.get(reverse("home")).content.decode()
+    assert "/accounts/register/" not in login_html
+    assert "/accounts/register/" not in home_html
 
 
-def test_registration_rejects_duplicate_email_case_insensitive(client, django_user_model):
-    django_user_model.objects.create_user(
-        email="dup@example.com",
-        password="StrongPass-12345",
-        name="Первый",
-    )
-
-    response = client.post(
-        reverse("accounts:register"),
-        {
-            "name": "Второй",
-            "email": "DUP@example.com",
-            "password1": "StrongPass-12345",
-            "password2": "StrongPass-12345",
-        },
-    )
-
-    assert response.status_code == 200
-    assert "уже зарегистрирован" in response.content.decode()
-    assert django_user_model.objects.count() == 1
-
-
-def test_login_by_email(client, django_user_model):
+def test_login_by_username_and_by_email(client, django_user_model):
     user = django_user_model.objects.create_user(
+        username="ivanov",
         email="login@example.com",
         password="StrongPass-12345",
         name="Преподаватель",
@@ -58,11 +30,18 @@ def test_login_by_email(client, django_user_model):
 
     response = client.post(
         reverse("accounts:login"),
-        {"username": "Login@Example.com", "password": "StrongPass-12345"},
+        {"username": "IVANOV", "password": "StrongPass-12345"},
     )
-
     assert response.status_code == 302
     assert response.url == reverse("home")
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+    client.logout()
+    response_email = client.post(
+        reverse("accounts:login"),
+        {"username": "Login@Example.com", "password": "StrongPass-12345"},
+    )
+    assert response_email.status_code == 302
     assert client.session["_auth_user_id"] == str(user.pk)
 
 
@@ -140,3 +119,71 @@ def test_admin_can_log_in_with_email(client, django_user_model):
 
     assert response.status_code == 302
     assert response.url == reverse("admin:index")
+
+
+def test_temp_password_forces_permanent_password_creation(client):
+    user, temp_password = create_user_with_temp_password(
+        username="petrov",
+        name="Пётр",
+        role=Role.TEACHER,
+    )
+    assert re.fullmatch(r"\d{8}", temp_password)
+    assert user.must_change_password is True
+
+    login_response = client.post(
+        reverse("accounts:login"),
+        {"username": "petrov", "password": temp_password},
+    )
+    assert login_response.status_code == 302
+    assert login_response.url == reverse("accounts:force-password-change")
+
+    # Пока пароль не сменён, другие страницы и API закрыты.
+    assert client.get(reverse("home")).url == reverse("accounts:force-password-change")
+    assert client.get(reverse("dictionary:import")).url == reverse("accounts:force-password-change")
+    assert client.get(reverse("api-dictionary")).status_code == 403
+
+    # Нельзя оставить временный пароль или задать пароль только из цифр.
+    same_resp = client.post(
+        reverse("accounts:force-password-change"),
+        {"new_password1": temp_password, "new_password2": temp_password},
+    )
+    assert same_resp.status_code == 200
+    assert "отличаться от временного" in same_resp.content.decode()
+
+    numeric_resp = client.post(
+        reverse("accounts:force-password-change"),
+        {"new_password1": "87654321", "new_password2": "87654321"},
+    )
+    assert numeric_resp.status_code == 200
+
+    ok_resp = client.post(
+        reverse("accounts:force-password-change"),
+        {"new_password1": "MyNewPass-2026!", "new_password2": "MyNewPass-2026!"},
+    )
+    assert ok_resp.status_code == 302
+    assert ok_resp.url == reverse("home")
+
+    user.refresh_from_db()
+    assert user.must_change_password is False
+    assert user.check_password("MyNewPass-2026!")
+    assert not user.check_password(temp_password)
+    assert client.get(reverse("home")).status_code == 200
+
+    # После сброса пароля процесс повторяется как при первом входе.
+    reset_pin = reset_user_password(user)
+    assert re.fullmatch(r"\d{8}", reset_pin)
+    client.logout()
+
+    old_login = client.post(
+        reverse("accounts:login"),
+        {"username": "petrov", "password": "MyNewPass-2026!"},
+    )
+    assert old_login.status_code == 200
+    assert "_auth_user_id" not in client.session
+
+    relogin = client.post(
+        reverse("accounts:login"),
+        {"username": "petrov", "password": reset_pin},
+    )
+    assert relogin.status_code == 302
+    assert relogin.url == reverse("accounts:force-password-change")

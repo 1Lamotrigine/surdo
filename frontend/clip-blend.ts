@@ -11,7 +11,8 @@
 
 import { Euler, Quaternion } from "three";
 
-import type { BonePose, FingerPose, RetargetedFace, RetargetedFrame } from "./retarget";
+import { FACIAL_CHANNELS, type FacialWeights } from "./clip";
+import { facialWeights, type BonePose, type FingerPose, type RetargetedFace, type RetargetedFrame } from "./retarget";
 import type { Vec3 } from "./one-euro";
 import { RELAXED_ARM_ROTATIONS } from "./vrm-rig";
 
@@ -64,7 +65,11 @@ function lerpBones(a: BonePose | null, b: BonePose | null, t: number, world: boo
     const neutral = world ? RELAXED_ARM_ROTATIONS[name] ?? ZERO : ZERO;
     return mix(a?.[name] ?? neutral, b?.[name] ?? neutral, t);
   };
+  const optionalBone = (name: "LeftShoulder" | "RightShoulder" | "Neck" | "Head") =>
+    a?.[name] || b?.[name] ? { [name]: bone(name) } : {};
   return {
+    ...optionalBone("RightShoulder"),
+    ...optionalBone("LeftShoulder"),
     RightUpperArm: bone("RightUpperArm"),
     RightLowerArm: bone("RightLowerArm"),
     LeftUpperArm: bone("LeftUpperArm"),
@@ -80,6 +85,8 @@ function lerpBones(a: BonePose | null, b: BonePose | null, t: number, world: boo
       rotation: mix(a?.Hips.rotation ?? ZERO, b?.Hips.rotation ?? ZERO, t),
     },
     Spine: bone("Spine"),
+    ...optionalBone("Neck"),
+    ...optionalBone("Head"),
   };
 }
 
@@ -131,8 +138,23 @@ function lerpFace(a: RetargetedFace | null, b: RetargetedFace | null, t: number)
 export function lerpFrames(a: RetargetedFrame, b: RetargetedFrame, t: number): RetargetedFrame {
   const k = clamp01(t);
   const world = Boolean(a.world || b.world);
+  let expressions: FacialWeights | undefined;
+  if (a.expressions || b.expressions) {
+    const from = facialWeights(a);
+    const to = facialWeights(b);
+    expressions = {};
+    for (const name of FACIAL_CHANNELS) {
+      const start = from?.[name] ?? 0;
+      expressions[name] = start + ((to?.[name] ?? 0) - start) * k;
+    }
+    // Ключевой кадр с записанной мимикой содержит вращение головы от pose. При смене
+    // формата пустой остаток предыдущей дорожки face не должен его затереть.
+    if (k === 0) return a;
+    if (k === 1) return b;
+  }
   return {
     ...(world ? { world } : {}),
+    ...(expressions ? { expressions } : {}),
     hasPose: a.hasPose || b.hasPose,
     bones: lerpBones(a.bones, b.bones, k, world),
     leftFingers: lerpFingers(a.leftFingers, b.leftFingers, k, world),

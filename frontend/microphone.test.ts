@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { PhraseUploadError, type UploadPhraseOptions } from "./audio-phrase";
 import {
+  DEFAULT_IDLE_TIMEOUT_MS,
   MicrophoneController,
   microphoneErrorMessage,
   type MicrophoneElements,
@@ -259,5 +260,46 @@ describe("MicrophoneController", () => {
 
     await controller.start();
     expect(controller.isActive).toBe(false);
+  });
+
+  it("автоматически выключает микрофон после 5 секунд тишины и сбрасывает таймер при речи", async () => {
+    vi.useFakeTimers();
+    try {
+      const ui = fakeUi();
+      const vad = fakeVad();
+      const uploads: UploadPhraseOptions[] = [];
+      const controller = new MicrophoneController(ui.elements, {
+        phraseUrl: "/phrase/",
+        csrfToken: "token",
+        loadRecorder: async () => vad.recorder,
+        upload: async (options) => {
+          uploads.push(options);
+        },
+      });
+
+      await controller.start();
+      expect(controller.isActive).toBe(true);
+
+      // За 4 с тишины микрофон ещё активен; начало речи отменяет таймер.
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(controller.isActive).toBe(true);
+
+      vad.handlers?.onSpeechStart?.();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(controller.isActive).toBe(true);
+
+      // После завершения фразы снова запускается отсчёт 5 секунд простоя.
+      vad.handlers?.onSpeechAvailable?.(speech());
+      await vi.advanceTimersByTimeAsync(DEFAULT_IDLE_TIMEOUT_MS - 500);
+      expect(controller.isActive).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(controller.isActive).toBe(false);
+      expect(vad.disposeCalls).toBe(1);
+      expect(ui.status.textContent).toContain("5 с тишины");
+      expect(uploads).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

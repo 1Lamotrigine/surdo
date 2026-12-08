@@ -27,6 +27,30 @@ export const COMPONENTS_PER_POINT = 3;
 /** Части скелета и число точек в каждой (ключи `layout`). */
 export type ClipLayout = Record<string, number>;
 
+/** Поддерживаемые веса морфов VRM, 0 — нейтраль, 1 — полное выражение. */
+export const FACIAL_CHANNELS = ["blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh"] as const;
+type FacialChannel = typeof FACIAL_CHANNELS[number];
+export type FacialWeights = Partial<Record<FacialChannel, number>>;
+type FacialTracks = Partial<Record<FacialChannel, number[]>>;
+
+function readFacialTracks(value: unknown, frames: number): FacialTracks | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ClipDecodeError("Дорожки мимики должны быть JSON-объектом.");
+  }
+  const tracks: FacialTracks = {};
+  for (const name of FACIAL_CHANNELS) {
+    const samples = (value as Record<string, unknown>)[name];
+    if (samples === undefined) continue;
+    if (!Array.isArray(samples) || samples.length !== frames ||
+        !samples.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) {
+      throw new ClipDecodeError(`Дорожка мимики ${name} должна содержать по одному весу 0–1 на кадр.`);
+    }
+    tracks[name] = samples;
+  }
+  return tracks;
+}
+
 /** Клип, разобранный в массивы, готовый к ретаргету (C3). */
 export type DecodedClip = {
   version: number;
@@ -39,6 +63,7 @@ export type DecodedClip = {
   components: number;
   layout: ClipLayout;
   coordinate_space?: "mediapipe-world";
+  facialTracks?: FacialTracks;
   /**
    * Landmarks: `frames * points * components` чисел, по кадру за раз
    * (порядок точек — как в `layout`).
@@ -148,6 +173,7 @@ function validatePayload(payload: unknown): {
   frames: number;
   layout: ClipLayout;
   coordinate_space?: "mediapipe-world";
+  facialTracks?: FacialTracks;
   data: string;
 } {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -198,6 +224,9 @@ function validatePayload(payload: unknown): {
     fps,
     frames,
     layout: layout as ClipLayout,
+    ...(clip.facial_expressions !== undefined ? {
+      facialTracks: readFacialTracks(clip.facial_expressions, frames),
+    } : {}),
     ...(clip.coordinate_space === "mediapipe-world" ? { coordinate_space: clip.coordinate_space } : {}),
     data,
   };

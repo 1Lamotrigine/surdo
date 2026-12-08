@@ -167,4 +167,22 @@ describe("ClipPlayer", () => {
     expect(player.isPlaying).toBe(true);
     player.dispose();
   });
+
+  it("повторный start после завершения очереди перематывает к первому кадру", async () => {
+    const fake = makeFakeVrm();
+    const onEnd = vi.fn();
+    const player = new ClipPlayer(fake.vrm, { onEnd, smoothing: false });
+    player.load(await makeClip(2));
+
+    player.tick();
+    player.tick();
+    player.tick();
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(player.currentFrame).toBe(2);
+
+    player.start();
+    expect(player.isPlaying).toBe(true);
+    expect(player.currentFrame).toBe(0);
+    player.dispose();
+  });
 });

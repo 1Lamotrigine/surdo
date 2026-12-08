@@ -14,7 +14,7 @@
 
 import { Face, Hand, Pose } from "kalidokit";
 
-import type { DecodedClip } from "./clip";
+import type { DecodedClip, FacialWeights } from "./clip";
 import type { Vec3 } from "./one-euro";
 
 /** Точка в формате MediaPipe: координаты и (для позы) видимость. */
@@ -22,6 +22,8 @@ export type Landmark = Vec3 & { visibility?: number };
 
 /** Позы костей туловища и рук после ретаргета (радианы). */
 export type BonePose = {
+  RightShoulder?: Vec3;
+  LeftShoulder?: Vec3;
   RightUpperArm: Vec3;
   RightLowerArm: Vec3;
   LeftUpperArm: Vec3;
@@ -34,6 +36,8 @@ export type BonePose = {
   LeftLowerLeg: Vec3;
   Hips: { position: Vec3; rotation: Vec3 };
   Spine: Vec3;
+  Neck?: Vec3;
+  Head?: Vec3;
 };
 
 /** Позы костей пальцев: имя — сторона + палец + сегмент. */
@@ -53,6 +57,8 @@ export type RetargetedFrame = {
   rightFingers: FingerPose | null;
   /** Лицо (мимика, взгляд) или `null`, если лица в клипе нет. */
   face: RetargetedFace | null;
+  /** Записанные веса выражений VRM. Поворот головы задаёт скелет. */
+  expressions?: FacialWeights;
 };
 
 /** Мимика и поворот головы (подмножество ответа Kalidokit). */
@@ -63,6 +69,15 @@ export type RetargetedFace = {
   pupil: { x: number; y: number };
   mouth: { x: number; y: number; shape: { A: number; E: number; I: number; O: number; U: number } };
 };
+
+/** Имена каналов VRM одинаковы для записанных весов и результата Kalidokit. */
+export function facialWeights(frame: RetargetedFrame): FacialWeights | undefined {
+  if (frame.expressions) return frame.expressions;
+  const face = frame.face;
+  if (!face) return undefined;
+  const { A: aa, I: ih, U: ou, E: ee, O: oh } = face.mouth.shape;
+  return { blinkLeft: 1 - face.eye.r, blinkRight: 1 - face.eye.l, aa, ih, ou, ee, oh };
+}
 
 const BONE_NAMES: (keyof BonePose)[] = [
   "RightUpperArm",

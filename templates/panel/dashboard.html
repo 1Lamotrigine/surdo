@@ -1,0 +1,124 @@
+{% extends "panel/base_panel.html" %}
+
+{% block title %}Админка · Жест{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Администрирование</p>
+      <h1>Обзор системы</h1>
+      <p class="lead">Словарь, заявки пользователей с проверкой дубликатов, аккаунты и активные лекции.</p>
+    </div>
+    <div class="panel-header-actions">
+      <a class="button" href="{% url 'panel:users' %}#add-user">+ Добавить пользователя</a>
+      <a class="button button-secondary" href="{% url 'panel:dictionary' %}">Открыть словарь</a>
+    </div>
+  </header>
+
+  <div class="panel-kpi-grid">
+    <a class="panel-kpi{% if stats.review_signs %} panel-kpi-alert{% endif %}" href="{% url 'panel:reviews' %}">
+      <span class="panel-kpi-label">Заявок на проверке</span>
+      <strong class="panel-kpi-value">{{ stats.review_signs }}</strong>
+      <span class="panel-kpi-sub">{% if stats.review_signs %}Требуют решения админа{% else %}Очередь пуста{% endif %}</span>
+    </a>
+
+    <a class="panel-kpi" href="{% url 'panel:dictionary' %}">
+      <span class="panel-kpi-label">Жестов в словаре</span>
+      <strong class="panel-kpi-value">{{ stats.verified_signs }}</strong>
+      <span class="panel-kpi-sub">Всего записей: {{ stats.total_signs }}</span>
+    </a>
+
+    <a class="panel-kpi" href="{% url 'panel:users' %}">
+      <span class="panel-kpi-label">Пользователей</span>
+      <strong class="panel-kpi-value">{{ stats.total_users }}</strong>
+      <span class="panel-kpi-sub">
+        {% if stats.pending_password_users %}
+          Ждут смены пароля: {{ stats.pending_password_users }}
+        {% else %}
+          Все с постоянным паролем
+        {% endif %}
+      </span>
+    </a>
+
+    <a class="panel-kpi" href="{% url 'panel:rooms' %}">
+      <span class="panel-kpi-label">Открытых комнат</span>
+      <strong class="panel-kpi-value">{{ stats.open_rooms }}</strong>
+      <span class="panel-kpi-sub">Всего создано: {{ stats.total_rooms }}</span>
+    </a>
+  </div>
+
+  <div class="panel-two-col">
+    <section class="panel-card">
+      <div class="panel-card-head">
+        <h2>Ожидают проверки</h2>
+        <a class="panel-link" href="{% url 'panel:reviews' %}">Все заявки →</a>
+      </div>
+
+      {% if review_rows %}
+        <ul class="panel-list">
+          {% for row in review_rows %}
+            <li class="panel-list-item">
+              <div class="panel-list-main">
+                <div class="panel-list-title">
+                  <strong>{{ row.sign.gloss }}</strong>
+                  <span class="pill pill-neutral">{{ row.sign.get_lang_display }}</span>
+                  {% if row.duplicates %}
+                    {% with first=row.duplicates.0 %}
+                      <span class="pill {% if first.match_type == 'exact' %}pill-danger{% else %}pill-warning{% endif %}">
+                        {% if first.match_type == 'exact' %}Дубликат: {{ first.gloss }}{% else %}Похож: {{ first.gloss }} ({{ first.similarity }}%){% endif %}
+                      </span>
+                    {% endwith %}
+                  {% endif %}
+                </div>
+                <p class="panel-meta">
+                  {% if row.sign.recorded_by %}{{ row.sign.recorded_by.display_name }} · {% endif %}
+                  {{ row.sign.created_at|date:"d.m.Y H:i" }}
+                </p>
+              </div>
+              <a class="button button-small button-secondary" href="{% url 'panel:sign-detail' sign_id=row.sign.pk %}">Проверить</a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="panel-empty">Новых жестов на проверке сейчас нет.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel-card">
+      <div class="panel-card-head">
+        <h2>Последние пользователи</h2>
+        <a class="panel-link" href="{% url 'panel:users' %}">Все пользователи →</a>
+      </div>
+
+      {% if recent_users %}
+        <ul class="panel-list">
+          {% for u in recent_users %}
+            <li class="panel-list-item">
+              <div class="panel-list-main">
+                <div class="panel-list-title">
+                  <strong>{{ u.username }}</strong>
+                  <span class="pill pill-neutral">{{ u.get_role_display }}</span>
+                </div>
+                <p class="panel-meta">
+                  {% if u.name %}{{ u.name }} · {% endif %}
+                  {% if not u.is_active %}
+                    Отключён
+                  {% elif u.must_change_password %}
+                    Ожидает смены временного пароля
+                  {% else %}
+                    Активен
+                  {% endif %}
+                </p>
+              </div>
+              <span class="pill {% if not u.is_active %}pill-neutral{% elif u.must_change_password %}pill-warning{% else %}pill-success{% endif %}">
+                {% if not u.is_active %}Отключён{% elif u.must_change_password %}Временный пароль{% else %}Активен{% endif %}
+              </span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="panel-empty">Пользователей пока нет.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

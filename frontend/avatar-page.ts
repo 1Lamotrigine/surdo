@@ -104,6 +104,23 @@ function setupAvatarPage(root: HTMLElement): void {
   let player: ClipPlayer | null = null;
   let queue: DecodedClip[] = [];
   let queueConfig: QueueConfig = { mode: "phrase", label: "Очередь" };
+  let subtitleHideTimer: number | null = null;
+
+  const cancelSubtitleHide = (): void => {
+    if (subtitleHideTimer !== null) {
+      window.clearTimeout(subtitleHideTimer);
+      subtitleHideTimer = null;
+    }
+  };
+
+  const scheduleSubtitleHide = (): void => {
+    cancelSubtitleHide();
+    if (!subtitles) return;
+    subtitleHideTimer = window.setTimeout(() => {
+      subtitleHideTimer = null;
+      subtitles.clear();
+    }, 5_000);
+  };
 
   /** Прочитать скорость из настроек студента и паузу из поля страницы. */
   const readPlayerOptions = (): { speed: number; gapMs: number } => {
@@ -131,8 +148,10 @@ function setupAvatarPage(root: HTMLElement): void {
         onEnd: () => {
           setClipStatus(`${queueConfig.label}: проиграно.`);
           subtitles?.highlight(-1);
+          scheduleSubtitleHide();
         },
         onClip: (index) => {
+          cancelSubtitleHide();
           setClipStatus(`${queueConfig.label}: клип ${index + 1} из ${queue.length}…`);
           highlightClip(index);
         },
@@ -143,6 +162,7 @@ function setupAvatarPage(root: HTMLElement): void {
 
   /** Загрузить очередь клипов в игрока (с пересозданием под новые настройки). */
   const loadQueue = (decoded: DecodedClip[], config: QueueConfig): void => {
+    cancelSubtitleHide();
     queue = decoded;
     queueConfig = config;
     // Смена очереди без фразы снимает подсветку и старую разметку субтитров.

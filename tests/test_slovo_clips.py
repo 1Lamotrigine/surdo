@@ -329,3 +329,91 @@ def test_slovo_phrase_and_number_resolve_to_recorded_clips(settings, tmp_path):
             "7:45",
             "СОРОК",
         ]
+
+
+def test_import_slovo_skip_existing_preserves_verified_and_uses_dataset_name(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"
+    first_staging = _staging(tmp_path / "s1", {"НИКТО": _sample_clip("НИКТО", frames=4)})
+    _run(first_staging)
+
+    second_staging = _staging(
+        tmp_path / "s2",
+        {"НИКТО": _sample_clip("НИКТО", frames=6), "СОВПАДЕНИЕ": _sample_clip("СОВПАДЕНИЕ", frames=5)},
+    )
+    manifest_path = second_staging / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["dataset"] = "CustomCorpus"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    _run(second_staging, "--skip-existing")
+
+    nikto = Sign.objects.get(gloss="НИКТО")
+    assert nikto.clips.count() == 1
+    assert nikto.best_clip.frames == 4
+    sovp = Sign.objects.get(gloss="СОВПАДЕНИЕ")
+    assert sovp.description == "Импорт жеста CustomCorpus"
+    assert sovp.best_clip.frames == 5
+
+
+def test_sync_bundled_updates_bundled_and_preserves_reviews(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"
+    words = ("НИКТО", "ИЛИ", "ИНАЧЕ")
+    slovo = _staging(tmp_path / "slovo", {w: _sample_clip(w, frames=3) for w in words})
+    _run(slovo)
+    Sign.objects.filter(gloss="ИЛИ").update(status=SignStatus.REJECTED)
+    Sign.objects.filter(gloss="ИНАЧЕ").update(description="Запись редактора")
+
+    blobs = {word: _sample_clip(word, frames=4) for word in words}
+    updated = _staging(tmp_path / "updated", blobs)
+    _run(updated, "--sync-bundled")
+
+    refs = clip_refs_for_glosses({"lang": "rsl", "tokens": [{"type": "sign", "gloss": "НИКТО"}]})
+    selected = SignClip.objects.get(pk=refs[0]["id"])
+    assert (settings.MEDIA_ROOT / selected.file.name).read_bytes() == blobs["НИКТО"]
+    assert selected.version == 2
+    version = DictionaryVersion.current(Language.RSL).number
+    _run(updated, "--sync-bundled")
+    assert DictionaryVersion.current(Language.RSL).number == version
+    assert SignClip.objects.count() == 4
+    assert Sign.objects.get(gloss="ИЛИ").status == SignStatus.REJECTED
+    assert Sign.objects.get(gloss="ИНАЧЕ").best_clip.version == 1
+
+
+def test_import_slovo_upgrade_legacy_fps_replaces_only_matching_fps(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"
+    # Слово с 30 FPS (Slovo) должно остаться нетронутым; слово со старым 60 FPS клипом — обновиться.
+    first_staging = _staging(tmp_path / "s1", {"НИКТО": _sample_clip("НИКТО", frames=4)})
+    _run(first_staging)
+    legacy_sign = Sign.objects.create(gloss="ЗДЕСЬ", lang=Language.RSL, status=SignStatus.VERIFIED)
+    legacy_blob = _sample_clip("ЗДЕСЬ", frames=5)
+    legacy_path = "clips/legacy-zdes.json.gz"
+    (tmp_path / "media" / legacy_path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "media" / legacy_path).write_bytes(legacy_blob)
+    SignClip.objects.create(
+        sign=legacy_sign,
+        file=legacy_path,
+        format=ClipFormat.LANDMARKS,
+        fps=60,
+        duration_ms=1750,
+        frames=105,
+        version=1,
+        size_bytes=len(legacy_blob),
+    )
+
+    second_staging = _staging(
+        tmp_path / "s2",
+        {
+            "НИКТО": _sample_clip("НИКТО", frames=7),
+            "ЗДЕСЬ": _sample_clip("ЗДЕСЬ", frames=6),
+            "СОВПАДЕНИЕ": _sample_clip("СОВПАДЕНИЕ", frames=5),
+        },
+    )
+    _run(second_staging, "--upgrade-legacy-fps", "60", "--skip-existing")
+
+    assert Sign.objects.get(gloss="НИКТО").best_clip.frames == 4
+    zdes = Sign.objects.get(gloss="ЗДЕСЬ")
+    assert zdes.clips.count() == 1
+    assert zdes.best_clip.fps == 30
+    assert zdes.best_clip.frames == 6
+    assert Sign.objects.get(gloss="СОВПАДЕНИЕ").best_clip.frames == 5
+

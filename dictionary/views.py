@@ -15,6 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import condition, require_http_methods, require_safe
 
 from config.mediapipe import mediapipe_wasm_path
+from dictionary.duplicates import find_duplicate_signs, find_duplicates_for_signs
 from dictionary.models import (
     Language,
     Sign,
@@ -30,6 +31,7 @@ from dictionary.services import (
     SignPermissionError,
     SignValidationError,
     UnknownWordValidationError,
+    delete_sign,
     list_unknown_words,
     mark_unknown_word_recorded,
     queue_unknown_word,
@@ -106,7 +108,10 @@ def review_queue(request: HttpRequest):
     )
     if not request.user.is_admin:
         signs = signs.filter(is_import=False)
-    return render(request, "dictionary/review_queue.html", {"signs": signs})
+    sign_list = list(signs)
+    duplicates_map = find_duplicates_for_signs(sign_list)
+    rows = [{"sign": sign, "duplicates": duplicates_map.get(sign.pk, [])} for sign in sign_list]
+    return render(request, "dictionary/review_queue.html", {"signs": sign_list, "rows": rows})
 
 
 @require_http_methods(["GET", "POST"])
@@ -127,6 +132,14 @@ def review_sign(request: HttpRequest, sign_id: int):
     if request.method == "POST":
         decision = request.POST.get("decision")
         comment = request.POST.get("comment", "")
+        if decision == "delete":
+            try:
+                gloss = delete_sign(sign, actor=request.user)
+            except SignPermissionError as exc:
+                messages.error(request, str(exc))
+                return redirect("dictionary:review-sign", sign_id=sign.pk)
+            messages.success(request, f"Жест «{gloss}» удалён.")
+            return redirect("dictionary:review-queue")
         if decision == "approve":
             action, verb = verify_sign, "утверждён"
         elif decision == "reject":
@@ -145,12 +158,14 @@ def review_sign(request: HttpRequest, sign_id: int):
             messages.success(request, f"Жест «{sign.gloss}» {verb}.")
         return redirect("dictionary:review-queue")
 
+    duplicates = find_duplicate_signs(sign.gloss, lang=sign.lang, exclude_sign_id=sign.pk, limit=6)
     return render(
         request,
         "dictionary/review_sign.html",
         {
             "sign": sign,
             "best_clip": sign.best_clip,
+            "duplicates": duplicates,
             "avatar_model_url": settings.AVATAR_MODEL_URL,
         },
     )

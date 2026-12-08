@@ -7,7 +7,6 @@
 import { Avatar, type AvatarStatus } from "./avatar";
 import { loadAnimationBundle, pickAnimationClip, type AnimationBundle } from "./animation-clip";
 import { AnimationPlayer, animationCrossfadeMs, type AnimationQueueItem } from "./animation-player";
-import { decodeClip } from "./clip";
 import { ClipPlayer } from "./clip-player";
 import { DEFAULT_AVATAR_SPEED, clampSpeed } from "./clip-queue";
 import {
@@ -21,7 +20,6 @@ import {
 import {
   PhraseQueue,
   clipRefsFromEvent,
-  fetchClipBytes,
   loadClipQueue,
   type LoadedClip,
   type UtteranceClipRef,
@@ -34,11 +32,15 @@ import {
   type UtteranceGlosses,
 } from "./subtitles";
 
+export const SUBTITLE_HIDE_DELAY_MS = 5_000;
+
 export type RoomPhraseOptions = {
   /** URL VRM-модели; без него остаются субтитры. */
   modelUrl?: string;
   /** Скорость показа 0.6–1.3x (по умолчанию 1). */
   speed?: number;
+  /** Через сколько мс скрыть субтитры после завершения показа жестов (по умолчанию 5 с). */
+  subtitleHideDelayMs?: number;
   /** Фраза действительно начала показываться (E4: display_started). */
   onDisplayStarted?: (utterance: UtteranceEvent) => void;
 };
@@ -52,16 +54,19 @@ function delay(ms: number): Promise<void> {
  * Субтитры обновляются сразу, а аватар и клипы догоняют их по мере загрузки.
  */
 export class RoomPhrasePlayer {
+  private readonly subtitleRoot: HTMLElement;
   private readonly subtitles: SubtitleView;
   private readonly status: HTMLElement | null;
   private readonly avatar: Avatar | null;
   private readonly ready: Promise<void>;
   private readonly queue: PhraseQueue<UtteranceEvent>;
   private readonly baseSpeed: number;
+  private readonly subtitleHideDelayMs: number;
   private readonly onDisplayStarted?: (utterance: UtteranceEvent) => void;
   private playbackPolicy: NormalizedPlaybackPolicy = DEFAULT_PLAYBACK_POLICY;
   private player: ClipPlayer | null = null;
   private animationPlayer: AnimationPlayer | null = null;
+  private subtitleHideTimer: ReturnType<typeof setTimeout> | null = null;
   /** Кэш файлов анимаций: один GLB может содержать несколько жестов (H1). */
   private animationBundles = new Map<string, Promise<AnimationBundle>>();
   /** Идентификаторы моделей для ключа кэша VRMA-анимаций. */
@@ -72,6 +77,7 @@ export class RoomPhrasePlayer {
 
   constructor(root: HTMLElement, options: RoomPhraseOptions = {}) {
     this.baseSpeed = clampSpeed(options.speed ?? DEFAULT_AVATAR_SPEED);
+    this.subtitleHideDelayMs = options.subtitleHideDelayMs ?? SUBTITLE_HIDE_DELAY_MS;
     this.onDisplayStarted = options.onDisplayStarted;
     this.status = root.querySelector<HTMLElement>("[data-room-phrase-status]");
 
@@ -80,7 +86,9 @@ export class RoomPhrasePlayer {
     if (!subtitleRoot) {
       throw new Error("Не найден контейнер субтитров комнаты");
     }
+    this.subtitleRoot = subtitleRoot;
     this.subtitles = new SubtitleView(subtitleRoot, { size: "large", theme: "dark" });
+    this.subtitleRoot.hidden = true;
 
     if (avatarStage) {
       try {
@@ -112,14 +120,18 @@ export class RoomPhrasePlayer {
   /** Показать распознанный текст сразу, не дожидаясь глосс. */
   showAsrText(text: string): void {
     if (!text.trim()) return;
+    this.cancelSubtitleHide();
     const utterance: UtteranceGlosses = { text, tokens: [] };
     this.subtitles.applyStyles({ size: "large", theme: "dark" });
     this.subtitles.render(utterance, alignTokens(utterance));
+    this.subtitleRoot.hidden = false;
   }
 
   /** Поставить фразу в очередь; повторы по `seq` отбрасываются. */
   enqueue(utterance: UtteranceEvent): boolean {
-    return this.queue.enqueue(utterance);
+    const accepted = this.queue.enqueue(utterance);
+    if (accepted) this.cancelSubtitleHide();
+    return accepted;
   }
 
   /**
@@ -147,6 +159,7 @@ export class RoomPhrasePlayer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelSubtitleHide();
     this.queue.stop();
     this.activeResolve?.();
     this.activeResolve = null;
@@ -176,7 +189,28 @@ export class RoomPhrasePlayer {
     }
   }
 
+  private cancelSubtitleHide(): void {
+    if (this.subtitleHideTimer !== null) {
+      globalThis.clearTimeout(this.subtitleHideTimer);
+      this.subtitleHideTimer = null;
+    }
+  }
+
+  private scheduleSubtitleHide(): void {
+    this.cancelSubtitleHide();
+    if (this.disposed || this.queue.pending > 0) return;
+    if (!Number.isFinite(this.subtitleHideDelayMs) || this.subtitleHideDelayMs <= 0) return;
+    this.subtitleHideTimer = globalThis.setTimeout(() => {
+      this.subtitleHideTimer = null;
+      if (this.disposed || this.queue.pending > 0 || this.activeResolve !== null) return;
+      this.subtitles.clear();
+      this.subtitleRoot.hidden = true;
+      if (this.avatar?.model) this.setStatus("Аватар готов.");
+    }, this.subtitleHideDelayMs);
+  }
+
   private renderSubtitles(utterance: UtteranceEvent): void {
+    this.cancelSubtitleHide();
     const glosses: UtteranceGlosses = {
       ...utterance.glosses,
       text: utterance.glosses?.text || utterance.text,
@@ -187,6 +221,7 @@ export class RoomPhrasePlayer {
       degraded: utterance.degraded,
     });
     this.subtitles.render(glosses, alignTokens(glosses));
+    this.subtitleRoot.hidden = false;
   }
 
   private async play(utterance: UtteranceEvent): Promise<void> {
@@ -203,47 +238,37 @@ export class RoomPhrasePlayer {
     this.onDisplayStarted?.(utterance);
     this.setStatus(utterance.degraded ? "Фраза показана только субтитрами." : "Загрузка клипов…");
 
-    // H1: если вся фраза — готовые анимации, играем через AnimationMixer.
     const refs = clipRefsFromEvent(utterance);
-    const animationRefs = refs.filter((ref) => ref.format === "animation");
-    if (animationRefs.length > 0) {
-      if (animationRefs.length !== refs.length) {
-        // Смешанная фраза (анимации + дактиль-landmarks) — шаблон H1.
-        this.setStatus("Смешанные клипы пока не поддерживаются: играем landmarks.");
-      } else {
-        await this.ready;
-        if (this.disposed) return;
-        const vrmForAnimation = this.avatar?.model ?? null;
-        if (!vrmForAnimation) {
-          await this.playAnimationSubtitlesOnly(utterance, animationRefs);
-          return;
-        }
-        this.setStatus("Показ фразы…");
-        await this.playAnimations(vrmForAnimation, utterance, animationRefs);
-        this.subtitles.highlight(-1);
-        return;
-      }
-    }
-
-    const loadedPromise = loadClipQueue(utterance, {
-      fetcher: fetchClipBytes,
-      decoder: decodeClip,
-      onError: () => this.setStatus("Часть клипов недоступна — показываем субтитры."),
-    });
-
     await this.ready;
-    const loaded = await loadedPromise;
     if (this.disposed) return;
-
     const vrm = this.avatar?.model ?? null;
-    if (!vrm || loaded.length === 0) {
-      await this.playSubtitlesOnly(loaded);
+    if (!refs.length) {
+      await this.playSubtitlesOnly([]);
+      this.scheduleSubtitleHide();
       return;
     }
-
-    this.setStatus("Показ фразы…");
-    await this.playClips(vrm, loaded);
+    // Проигрываем соседние клипы одного формата вместе, сохраняя порядок слов.
+    for (let i = 0; i < refs.length && !this.disposed;) {
+      let end = i + 1;
+      while (end < refs.length && refs[end].format === refs[i].format) end++;
+      const group = refs.slice(i, end);
+      i = end;
+      if (group[0].format === "animation") {
+        if (vrm) await this.playAnimations(vrm, utterance, group);
+        else await this.playAnimationSubtitlesOnly(utterance, group);
+        continue;
+      }
+      const loaded = await loadClipQueue({ ...utterance, clips: group }, {
+        onError: () => this.setStatus("Часть клипов недоступна."),
+      });
+      if (this.disposed) return;
+      if (!loaded.length) continue;
+      this.setStatus("Показ фразы…");
+      if (vrm) await this.playClips(vrm, loaded);
+      else await this.playSubtitlesOnly(loaded);
+    }
     this.subtitles.highlight(-1);
+    this.scheduleSubtitleHide();
   }
 
   private async playClips(

@@ -300,3 +300,37 @@ def test_service_rejects_audio_after_close():
 
     with pytest.raises(AsrError, match="остановлен"):
         service.submit(short_wav(), "ru")
+
+
+def test_whisper_filters_hallucinations_and_low_confidence_silence():
+    @dataclass
+    class DetailedSegment:
+        text: str
+        no_speech_prob: float
+        avg_logprob: float
+
+    class HallucinatingModel:
+        def __init__(self, segments):
+            self._segments = segments
+
+        def transcribe(self, audio, **kwargs):
+            return iter(self._segments), FakeInfo(1.0)
+
+    hallucination_provider = FasterWhisperProvider(
+        model_size="tiny",
+        model_factory=lambda *args, **kwargs: HallucinatingModel(
+            [FakeSegment("Субтитры сделал DimaTorzok.")]
+        ),
+    )
+    assert hallucination_provider.transcribe(short_wav(), "ru").text == ""
+
+    noisy_provider = FasterWhisperProvider(
+        model_size="tiny",
+        model_factory=lambda *args, **kwargs: HallucinatingModel(
+            [
+                DetailedSegment("шумный мусор", no_speech_prob=0.88, avg_logprob=-1.5),
+                DetailedSegment("Реальная фраза", no_speech_prob=0.1, avg_logprob=-0.2),
+            ]
+        ),
+    )
+    assert noisy_provider.transcribe(short_wav(), "ru").text == "Реальная фраза"

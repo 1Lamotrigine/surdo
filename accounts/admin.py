@@ -8,14 +8,14 @@ from accounts.models import User
 
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin):
-    ordering = ("email",)
-    list_display = ("email", "name", "role", "is_staff", "is_active")
-    list_filter = ("role", "is_staff", "is_active", "is_superuser")
-    search_fields = ("email", "name")
+    ordering = ("username",)
+    list_display = ("username", "email", "name", "role", "must_change_password", "is_staff", "is_active")
+    list_filter = ("role", "must_change_password", "is_staff", "is_active", "is_superuser")
+    search_fields = ("username", "email", "name")
     readonly_fields = ("created_at", "last_login", "date_joined")
 
     fieldsets = (
-        (None, {"fields": ("email", "password")}),
+        (None, {"fields": ("username", "email", "password", "must_change_password")}),
         ("Профиль", {"fields": ("name", "role", "created_at")}),
         (
             "Права",
@@ -28,7 +28,7 @@ class UserAdmin(DjangoUserAdmin):
             None,
             {
                 "classes": ("wide",),
-                "fields": ("email", "name", "role", "password1", "password2"),
+                "fields": ("username", "email", "name", "role", "password1", "password2"),
             },
         ),
     )

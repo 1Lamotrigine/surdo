@@ -1,0 +1,184 @@
+{% extends "panel/base_panel.html" %}
+{% load django_vite %}
+
+{% block title %}{{ sign.gloss }} · Словарь · Админка{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Карточка жеста</p>
+      <h1>{{ sign.gloss }}</h1>
+      <div class="panel-meta-row">
+        <span class="pill pill-neutral">{{ sign.get_lang_display }}</span>
+        <span class="pill {% if sign.status == 'verified' %}pill-success{% elif sign.status == 'review' %}pill-warning{% elif sign.status == 'rejected' %}pill-danger{% else %}pill-neutral{% endif %}">
+          {{ sign.get_status_display }}
+        </span>
+        {% if sign.is_import %}<span class="pill pill-neutral">Заявка с сайта</span>{% endif %}
+        {% if sign.recorded_by %}<span class="panel-meta">Автор: {{ sign.recorded_by.display_name }}</span>{% endif %}
+        <span class="panel-meta">Создан: {{ sign.created_at|date:"d.m.Y H:i" }}</span>
+      </div>
+    </div>
+    <div class="panel-header-actions">
+      {% if sign.status == 'review' %}
+        <a class="button button-small button-secondary" href="{% url 'panel:reviews' %}">← К заявкам</a>
+      {% else %}
+        <a class="button button-small button-secondary" href="{% url 'panel:dictionary' %}">← К словарю</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <section class="dup-panel {% if duplicates %}dup-panel-warn{% else %}dup-panel-ok{% endif %}" aria-label="Проверка на дубликаты">
+    <div class="dup-panel-head">
+      <h2>Проверка на дубликаты в словаре</h2>
+      {% if duplicates %}
+        <span class="pill pill-warning">Найдено: {{ duplicates|length }}</span>
+      {% else %}
+        <span class="pill pill-success">Дубликатов нет</span>
+      {% endif %}
+    </div>
+
+    {% if duplicates %}
+      <p class="panel-meta">В словаре уже есть жесты с таким же или похожим названием. Проверьте их перед утверждением.</p>
+      <ul class="dup-list">
+        {% for item in duplicates %}
+          <li class="dup-item">
+            <div class="dup-item-main">
+              <a class="panel-row-link" href="{% url 'panel:sign-detail' sign_id=item.id %}">{{ item.gloss }}</a>
+              <span class="pill {% if item.match_type == 'exact' %}pill-danger{% else %}pill-warning{% endif %}">
+                {{ item.match_label }} · {{ item.similarity }}%
+              </span>
+              <span class="pill {% if item.status == 'verified' %}pill-success{% elif item.status == 'review' %}pill-warning{% else %}pill-neutral{% endif %}">
+                {{ item.status_label }}
+              </span>
+            </div>
+            <div class="dup-item-actions">
+              <a class="button button-small button-secondary" href="{% url 'panel:sign-detail' sign_id=item.id %}">Открыть</a>
+              {% if sign.status == 'review' %}
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="reject">
+                  <input type="hidden" name="next" value="{% url 'panel:reviews' %}">
+                  <input type="hidden" name="comment" value="Дубликат уже существующего жеста «{{ item.gloss }}».">
+                  <button class="button button-small button-danger" type="submit"
+                          data-confirm="Отклонить «{{ sign.gloss }}» как дубликат жеста «{{ item.gloss }}»?">
+                    Отклонить как дубликат
+                  </button>
+                </form>
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="panel-meta">Похожих и совпадающих жестов для «{{ sign.gloss }}» в этом языке не найдено.</p>
+    {% endif %}
+  </section>
+
+  <div class="review-media">
+    {% if sign.source_video %}
+      <section class="panel-card">
+        <h2>Исходное видео</h2>
+        <video class="gesture-video" controls playsinline preload="metadata"
+               src="{% url 'dictionary:source-video' sign_id=sign.pk %}"></video>
+      </section>
+    {% endif %}
+
+    <section class="panel-card">
+      <h2>Анимация жеста</h2>
+      {% if best_clip %}
+        <p class="panel-meta">
+          {% if best_clip.is_animation %}
+            Анимация · {{ best_clip.duration_ms }} мс · версия {{ best_clip.version }} · {{ best_clip.size_bytes|filesizeformat }}
+          {% else %}
+            Кадров: {{ best_clip.frames }} · {{ best_clip.fps }} fps · {{ best_clip.duration_ms }} мс · версия {{ best_clip.version }} · {{ best_clip.size_bytes|filesizeformat }}
+          {% endif %}
+        </p>
+        <p>
+          <a class="button button-small button-secondary" href="{{ best_clip.file_url }}" target="_blank" rel="noopener">
+            Скачать файл клипа
+          </a>
+        </p>
+        {% if not best_clip.is_animation %}
+          <div data-avatar-page data-avatar-model-url="{{ avatar_model_url }}" data-review-clip="{{ best_clip.file_url }}">
+            <div class="avatar-stage" data-avatar-stage></div>
+            <p data-avatar-status role="status"></p>
+            <button type="button" class="button" data-avatar-play>Играть</button>
+            <p data-clip-status role="status"></p>
+          </div>
+        {% endif %}
+      {% else %}
+        <p class="panel-empty">У этого жеста нет прикреплённого клипа.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if sign.status == 'review' or sign.status == 'verified' %}
+    <section class="panel-card">
+      <h2>Решение модератора</h2>
+      <form class="panel-form" method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% if sign.status == 'review' %}{% url 'panel:reviews' %}{% else %}{{ request.path }}{% endif %}">
+        <div class="field">
+          <label for="panel-review-comment">Комментарий для автора</label>
+          <input id="panel-review-comment" type="text" name="comment" maxlength="500"
+                 value="{{ sign.comment }}" autocomplete="off"
+                 placeholder="Причина отклонения или заметка при утверждении">
+        </div>
+        <div class="review-actions">
+          {% if sign.status == 'review' %}
+            <button class="button" type="submit" name="action" value="approve">Утвердить в словарь</button>
+          {% endif %}
+          <button class="button button-danger" type="submit" name="action" value="reject"
+                  data-confirm="Отклонить жест «{{ sign.gloss }}»?">
+            Отклонить жест
+          </button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  <div class="panel-two-col">
+    <section class="panel-card">
+      <h2>Редактировать метаданные</h2>
+      <form class="panel-form" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update">
+        <div class="field">
+          <label for="sign-gloss">Глосса (название жеста)</label>
+          <input id="sign-gloss" type="text" name="gloss" value="{{ sign.gloss }}" maxlength="100" required>
+        </div>
+        <div class="field">
+          <label for="sign-lang">Язык</label>
+          <select id="sign-lang" name="lang">
+            {% for code, label in languages %}
+              <option value="{{ code }}"{% if sign.lang == code %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="sign-desc">Описание</label>
+          <textarea id="sign-desc" name="description" rows="3" placeholder="Краткое описание или источник">{{ sign.description }}</textarea>
+        </div>
+        <button class="button button-small" type="submit">Сохранить изменения</button>
+      </form>
+    </section>
+
+    <section class="panel-card panel-danger-zone">
+      <h2>Удаление жеста</h2>
+      <p class="panel-meta">
+        Жест «{{ sign.gloss }}», все связанные версии клипов и загруженное видео будут удалены без возможности восстановления.
+        {% if sign.status == 'verified' %}Версия словаря автоматически обновится.{% endif %}
+      </p>
+      <form method="post" action="{% url 'panel:sign-delete' sign_id=sign.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'panel:dictionary' %}">
+        <button class="button button-danger" type="submit"
+                data-confirm="Точно удалить жест «{{ sign.gloss }}» навсегда?">
+          Удалить жест навсегда
+        </button>
+      </form>
+    </section>
+  </div>
+{% endblock %}
+
+{% block scripts %}{% vite_asset 'frontend/avatar-page.ts' %}{% endblock %}

@@ -9,6 +9,7 @@ from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
+from dictionary.duplicates import find_duplicate_signs
 from dictionary.models import Language, Sign, SignStatus, UnknownWord
 from dictionary.permissions import can_manage_dictionary, can_review_signs
 from dictionary.services import (
@@ -227,3 +228,34 @@ def import_gesture_api(request: HttpRequest) -> JsonResponse:
     except SignValidationError as exc:
         return JsonResponse({"detail": str(exc)}, status=400)
     return JsonResponse(sign_payload(sign), status=201)
+
+
+@require_GET
+def duplicate_signs_api(request: HttpRequest) -> JsonResponse:
+    """Поиск похожих и дублирующихся жестов по глоссе (для подсказки при загрузке)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"detail": "Требуется вход."}, status=401)
+    gloss = (request.GET.get("gloss") or "").strip()
+    lang = request.GET.get("lang") or Language.RSL
+    if lang not in Language.values:
+        return JsonResponse({"detail": f"Неизвестный язык: {lang}."}, status=400)
+
+    matches = find_duplicate_signs(gloss, lang=lang, limit=5) if gloss else []
+    return JsonResponse(
+        {
+            "gloss": gloss,
+            "lang": lang,
+            "duplicates": [
+                {
+                    "id": item["id"],
+                    "gloss": item["gloss"],
+                    "status": item["status"],
+                    "status_label": item["status_label"],
+                    "match_type": item["match_type"],
+                    "match_label": item["match_label"],
+                    "similarity": item["similarity"],
+                }
+                for item in matches
+            ],
+        }
+    )

@@ -34,9 +34,9 @@ const DEFAULT_BACKGROUND: THREE.ColorRepresentation = 0x111827;
 // Рост человека ≈ 1.81 м, бедро — примерно на 0.52 роста; кадр начинается чуть
 // ниже бедра, чтобы жест «от бедра» не обрезался. Запас сверху — на поднятую
 // в махе руку (≈111% роста).
-const FRAME_BOTTOM_RATIO = 0.45;
-const FRAME_TOP_RATIO = 1.12;
-const ARM_SPAN_RATIO = 0.7;
+const FRAME_BOTTOM_RATIO = 0.53;
+const FRAME_TOP_RATIO = 1.05;
+const ARM_SPAN_RATIO = 0.62;
 
 /**
  * 3D-аватар в браузере (WebGL, без установки — FR-11).

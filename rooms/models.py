@@ -139,7 +139,7 @@ class Participant(models.Model):
     @property
     def display_name(self) -> str:
         if self.user_id is not None:
-            return self.user.name or self.user.email
+            return self.user.display_name
         return self.guest_name
 
     @property

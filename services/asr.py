@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -72,6 +73,53 @@ _SPOKEN_LANG_BY_CODE = {
     "ksl": "kk",
 }
 _SPOKEN_LANGUAGES = frozenset({"ru", "kk"})
+
+# Подсказка контекста улучшает пунктуацию, академическую лексику и подавляет
+# характерные субтитровые галлюцинации Whisper.
+_INITIAL_PROMPTS = {
+    "ru": "Лекция в университете. Чёткая русская речь.",
+    "kk": "Университеттегі дәріс. Анық қазақ тілі.",
+}
+
+# Типичные галлюцинации Whisper на коротких паузах и тишине.
+_HALLUCINATION_RE = re.compile(
+    r"^(?:"
+    r"субтитры\s+(?:сделал|создавал|добавил|подготовил|подогнал)[^.!?]*[.!?]?|"
+    r"редактор\s+субтитров[^.!?]*[.!?]?|"
+    r"корректор[^.!?]*[.!?]?|"
+    r"продолжение\s+следует[.!?\s]*|"
+    r"спасибо\s+за\s+(?:просмотр|внимание)[.!?\s]*|"
+    r"подписывайтесь\s+на\s+канал[.!?\s]*|"
+    r"ставьте\s+лайки?[.!?\s]*|"
+    r"до\s+новых\s+встреч[.!?\s]*|"
+    r"[\W_]+"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def _keep_segment(segment: Any) -> bool:
+    """Отфильтровать сегменты, которые Whisper сам считает тишиной или шумом."""
+    no_speech = getattr(segment, "no_speech_prob", None)
+    avg_logprob = getattr(segment, "avg_logprob", None)
+    if (
+        isinstance(no_speech, (int, float))
+        and isinstance(avg_logprob, (int, float))
+        and no_speech >= 0.72
+        and avg_logprob < -0.9
+    ):
+        return False
+    return True
+
+
+def _clean_asr_text(raw: str) -> str:
+    """Убрать лишние пробелы и известные галлюцинации Whisper на тишине."""
+    cleaned = " ".join((raw or "").split())
+    if not cleaned:
+        return ""
+    if _HALLUCINATION_RE.match(cleaned):
+        return ""
+    return cleaned
 
 
 def normalize_language(lang: str) -> str:
@@ -218,15 +266,24 @@ class FasterWhisperProvider:
                 # коротких фразах, но в 1.5–2 раза быстрее — важнее для задержки.
                 beam_size=1,
                 best_of=1,
+                temperature=(0.0, 0.2),
+                compression_ratio_threshold=2.2,
+                log_prob_threshold=-1.0,
+                no_speech_threshold=0.65,
+                repetition_penalty=1.1,
+                no_repeat_ngram_size=3,
+                initial_prompt=_INITIAL_PROMPTS.get(language),
                 vad_filter=False,
                 condition_on_previous_text=False,
                 without_timestamps=True,
             )
-            text = " ".join(
+            parts = [
                 part
                 for segment in segments
-                if (part := str(getattr(segment, "text", "")).strip())
-            )
+                if _keep_segment(segment)
+                and (part := str(getattr(segment, "text", "")).strip())
+            ]
+            text = _clean_asr_text(" ".join(parts))
         except AsrError:
             raise
         except Exception as exc:

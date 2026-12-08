@@ -6,21 +6,36 @@
 <section class="student-sign" data-sign-panel hidden aria-labelledby="student-sign-title"
          data-mediapipe-wasm="{{ mediapipe_wasm_path }}"
          data-mediapipe-model-url="{{ mediapipe_model_url }}">
-  <h2 id="student-sign-title">Ответ жестами</h2>
-  <p>Показывайте по одному жесту. Держите плечи и кисти в кадре, между жестами ненадолго убирайте руки из кадра. Видео обрабатывается в браузере.</p>
-  <p>Слова из словаря Slovo появятся в сообщении ниже. Проверьте текст перед отправкой.</p>
-  <video data-sign-video hidden muted playsinline aria-label="Предпросмотр камеры"></video>
+  <div class="student-sign-head">
+    <div>
+      <h2 id="student-sign-title">Ответ жестами → текст в чат</h2>
+      <p class="panel-meta">Показывайте по одному жесту, держа плечи и кисти в кадре. Распознанные слова сразу попадают в форму ввода чата.</p>
+    </div>
+    <span class="student-sign-badge" data-sign-badge hidden>Готов к жесту</span>
+  </div>
+
+  <div class="student-sign-stage" data-sign-stage hidden>
+    <video data-sign-video hidden muted playsinline aria-label="Предпросмотр камеры"></video>
+    <canvas class="student-sign-overlay" data-sign-canvas aria-hidden="true"></canvas>
+  </div>
+
   <div class="student-sign-actions">
     <button type="button" class="button" data-sign-start>Включить камеру и начать</button>
-    <button type="button" class="button" data-sign-finish hidden>Распознать жест</button>
-    <button type="button" class="button" data-sign-cancel hidden>Выключить камеру</button>
+    <button type="button" class="button button-secondary" data-sign-finish hidden>Распознать сейчас</button>
+    <button type="button" class="button button-danger-ghost" data-sign-cancel hidden>Выключить камеру</button>
   </div>
-  <p data-sign-status role="status"></p>
-  <label for="student-sign-text">Русский текст</label>
+
+  <p class="student-sign-status" data-sign-status role="status"></p>
+  <div class="student-sign-candidates" data-sign-candidates hidden aria-live="polite"></div>
+
+  <label class="student-sign-label" for="student-sign-text">Текст для чата (синхронизирован с формой чата ниже)</label>
   <textarea id="student-sign-text" class="chat-input" data-sign-draft rows="2" maxlength="500"
-            placeholder="Здесь появятся распознанные слова"></textarea>
+            placeholder="Здесь и в поле чата появятся распознанные слова"></textarea>
+
   <div class="student-sign-actions">
     <button type="button" class="button" data-sign-to-chat disabled>Отправить в чат</button>
-    <button type="button" class="button" data-sign-speak hidden disabled>Озвучить</button>
+    <button type="button" class="button button-small button-secondary" data-sign-undo disabled>Удалить слово</button>
+    <button type="button" class="button button-small button-secondary" data-sign-clear disabled>Очистить</button>
+    <button type="button" class="button button-small button-secondary" data-sign-speak hidden disabled>Озвучить</button>
   </div>
 </section>

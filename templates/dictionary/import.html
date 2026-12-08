@@ -12,12 +12,13 @@
   </header>
 
   <div class="import-layout">
-    <form class="record-save import-panel" data-sign-form data-sign-api-url="{% url 'dictionary:import-save' %}">
+    <form class="record-save import-panel" data-sign-form data-sign-api-url="{% url 'dictionary:import-save' %}" data-duplicates-url="{% url 'dictionary:duplicates' %}">
       {% csrf_token %}
       <div class="import-fields">
         <label class="avatar-field">Название жеста <input data-sign-gloss maxlength="100" required></label>
         <label class="avatar-field">Язык жестов <select data-sign-lang>{% for value,label in languages %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
       </div>
+      <div class="dup-hint" data-duplicate-box hidden role="status" aria-live="polite"></div>
       <label class="avatar-field upload-field">
         Видео одного жеста
         <input type="file" accept="video/mp4,video/webm,.mp4,.webm" data-record-file aria-describedby="import-video-hint">

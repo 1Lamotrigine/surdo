@@ -345,6 +345,80 @@ def reject_sign(sign: Sign, *, actor, comment: str = "") -> Sign:
     return transition_sign(sign, to_status=SignStatus.REJECTED, actor=actor, comment=comment)
 
 
+def update_sign_metadata(
+    sign: Sign,
+    *,
+    actor,
+    gloss: str,
+    lang: str | None = None,
+    description: str = "",
+) -> Sign:
+    """Обновить название, язык и описание жеста (только администратор)."""
+    if not getattr(actor, "is_admin", False):
+        raise SignPermissionError("Редактировать жесты может только администратор.")
+
+    cleaned_gloss = _clean_gloss(gloss)
+    cleaned_lang = _clean_lang(lang or sign.lang)
+    old_lang = sign.lang
+    was_verified = sign.status == SignStatus.VERIFIED
+
+    with transaction.atomic():
+        sign.gloss = cleaned_gloss
+        sign.lang = cleaned_lang
+        sign.description = (description or "").strip()
+        try:
+            sign.save(update_fields=("gloss", "lang", "description", "updated_at"))
+        except IntegrityError:
+            raise SignValidationError(
+                "Утверждённый жест с таким названием уже существует для этого языка."
+            ) from None
+        if was_verified:
+            DictionaryVersion.bump(cleaned_lang)
+            if old_lang != cleaned_lang:
+                DictionaryVersion.bump(old_lang)
+    return sign
+
+
+def delete_sign(sign: Sign, *, actor) -> str:
+    """Удалить жест, его клипы и неиспользуемые файлы с диска (только администратор)."""
+    if not getattr(actor, "is_admin", False):
+        raise SignPermissionError("Удалять жесты может только администратор.")
+
+    with transaction.atomic():
+        sign.refresh_from_db(from_queryset=Sign.objects.select_for_update())
+        gloss = sign.gloss
+        lang = sign.lang
+        was_verified = sign.status == SignStatus.VERIFIED
+        paths = {
+            clip.file.name
+            for clip in sign.clips.all()
+            if clip.file and clip.file.name
+        }
+        if sign.source_video:
+            paths.add(sign.source_video)
+
+        sign.delete()
+        if was_verified:
+            DictionaryVersion.bump(lang)
+
+        def cleanup_files():
+            if not paths:
+                return
+            used = set(SignClip.objects.filter(file__in=paths).values_list("file", flat=True))
+            used.update(
+                Sign.objects.filter(source_video__in=paths).values_list("source_video", flat=True)
+            )
+            for path in paths - used:
+                try:
+                    default_storage.delete(path)
+                except OSError:
+                    pass
+
+        transaction.on_commit(cleanup_files)
+
+    return gloss
+
+
 def _attach_clip(sign: Sign, blob: bytes, meta: ClipMeta) -> SignClip:
     """Сохранить файл клипа landmarks в хранилище и создать запись ``SignClip``."""
     name = _clip_filename(sign, meta)

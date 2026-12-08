@@ -172,14 +172,25 @@ export function setupRoomLive(root: HTMLElement): void {
     return phrasePlayer;
   };
 
-  const showLiveCaption = (text: string): void => {
-    if (!liveCaption) return;
-    liveCaption.textContent = text;
-    liveCaption.hidden = false;
-  };
+  let liveCaptionTimer: number | null = null;
 
   const hideLiveCaption = (): void => {
+    if (liveCaptionTimer !== null) {
+      window.clearTimeout(liveCaptionTimer);
+      liveCaptionTimer = null;
+    }
     if (liveCaption) liveCaption.hidden = true;
+  };
+
+  const showLiveCaption = (text: string): void => {
+    if (!liveCaption) return;
+    hideLiveCaption();
+    liveCaption.textContent = text;
+    liveCaption.hidden = false;
+    liveCaptionTimer = window.setTimeout(() => {
+      liveCaptionTimer = null;
+      liveCaption.hidden = true;
+    }, 5_000);
   };
 
   /** E4: индикатор FR-15. Уровень считает сервер, клиент только показывает. */

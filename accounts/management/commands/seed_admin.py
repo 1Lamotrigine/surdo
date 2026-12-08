@@ -38,7 +38,7 @@ class Command(BaseCommand):
         user = User.objects.filter(email__iexact=email).first()
         created = user is None
         if user is None:
-            user = User(email=email, name=name)
+            user = User(username=email, email=email, name=name)
         else:
             user.name = name
 
@@ -47,12 +47,15 @@ class Command(BaseCommand):
         except ValidationError as error:
             raise CommandError("; ".join(error.messages)) from error
 
+        if not user.username:
+            user.username = email
         user.email = email
         user.name = name
         user.role = Role.ADMIN
         user.is_staff = True
         user.is_superuser = True
         user.is_active = True
+        user.must_change_password = False
         user.set_password(password)
         user.save()
 

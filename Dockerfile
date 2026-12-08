@@ -6,8 +6,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-fund --no-audit
 
 COPY tsconfig.json vite.config.ts ./
+COPY assets/slovo/clips ./assets/slovo/clips
+COPY scripts/build-sign-library.mjs ./scripts/build-sign-library.mjs
 COPY frontend ./frontend
-RUN npm run typecheck && npm run build
+RUN node scripts/build-sign-library.mjs && npm run typecheck && npm run build
 
 
 FROM python:3.12-slim
@@ -40,7 +42,7 @@ COPY --from=frontend /build/static/dist ./static/dist
 RUN SECRET_KEY=collectstatic-build \
     DEBUG=False \
     python manage.py collectstatic --noinput \
-    && mkdir -p /app/media /app/workspace-data /home/app/.cache/huggingface \
+    && mkdir -p /app/media /home/app/.cache/huggingface \
     && chown -R app:app /app /home/app
 
 USER app

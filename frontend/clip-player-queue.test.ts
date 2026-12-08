@@ -220,4 +220,25 @@ describe("ClipPlayer — очередь клипов", () => {
     expect(player.queue?.mode).toBe("dactyl");
     expect(player.queue?.crossfadeMs).toBe(80);
   });
+
+  it("переключает crossfade и темп при смене FPS между клипами (30 fps → 60 fps)", async () => {
+    const fake = makeFakeVrm();
+    const player = new ClipPlayer(fake.vrm, { smoothing: false });
+    const clip30 = await makeClip(3, 0, 30);
+    const clip60 = await makeClip(60, 1, 60);
+    player.loadQueue([clip30, clip60]);
+
+    // Пока активен первый клип (30 fps), crossfade рассчитан под 30 fps (200 мс → 6 кадров,
+    // но у первого клипа длительность 100 мс, а у второго 1000 мс → fadeInMs[1] = 200 мс → 6).
+    expect(player.crossfadeFrameCount).toBe(6);
+
+    // Проходим 3 кадра первого клипа и переходим на второй (60 fps).
+    player.tick();
+    player.tick();
+    player.tick();
+    player.tick();
+    expect(player.currentClip).toBe(1);
+    // Для 60 fps те же 200 мс crossfade = 12 кадров.
+    expect(player.crossfadeFrameCount).toBe(12);
+  });
 });

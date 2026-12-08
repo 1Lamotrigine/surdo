@@ -36,7 +36,7 @@
               <a href="{% url 'dictionary:review-queue' %}"{% if request.resolver_match.url_name == "review-queue" or request.resolver_match.url_name == "review-sign" %} aria-current="page"{% endif %}>Проверка жестов</a>
             {% endif %}
             {% if user.is_active and user.is_admin %}
-              <a href="{% url 'sql-workspace' %}"{% if request.resolver_match.url_name == "sql-workspace" %} aria-current="page"{% endif %}>SQL Workspace</a>
+              <a href="{% url 'panel:dashboard' %}"{% if request.resolver_match.namespace == "panel" %} aria-current="page"{% endif %}>Админка</a>
             {% endif %}
           </nav>
         {% endif %}
@@ -44,14 +44,13 @@
           <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="false" hidden>Тёмная тема</button>
           <nav class="auth-nav" aria-label="Аккаунт">
             {% if user.is_authenticated %}
-              <span class="auth-name">{{ user.name|default:user.email }}</span>
+              <span class="auth-name">{{ user.display_name }}</span>
               <form class="logout-form" action="{% url 'accounts:logout' %}" method="post">
                 {% csrf_token %}
                 <button class="link-button" type="submit">Выйти</button>
               </form>
             {% else %}
               <a href="{% url 'accounts:login' %}">Войти</a>
-              <a href="{% url 'accounts:register' %}">Регистрация</a>
             {% endif %}
           </nav>
         </div>

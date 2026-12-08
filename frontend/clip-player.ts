@@ -68,6 +68,7 @@ export class ClipPlayer {
   /** Остаток кадров плавного ухода последнего клипа в нейтральную позу. */
   private tailLeft = 0;
   private timer: number | null = null;
+  private timerIntervalMs = 0;
   private animationFrame: number | null = null;
   private renderFrom = neutralFrame();
   private renderTo = neutralFrame();
@@ -121,44 +122,83 @@ export class ClipPlayer {
     resetToNeutral(this.vrm);
   }
 
+  /** Частота кадров указанного клипа очереди (с учётом переопределения `options.fps`). */
+  private clipFps(index = this.clipIndex): number {
+    return this.options.fps ?? this.clips[index]?.fps ?? this.clips[0]?.fps ?? 30;
+  }
+
+  /** Длительность одного кадра активного клипа с учётом скорости, мс. */
+  private currentIntervalMs(): number {
+    const speed = this.plan?.speed ?? 1;
+    return 1000 / (this.clipFps() * speed);
+  }
+
   /**
    * Пересчитать crossfade и паузу в кадрах по плану очереди. Планировщик уже
    * зажал скорость (0.6–1.3x) и длину перехода (150–250 мс); здесь только
-   * перевод миллисекунд в кадры при текущей скорости.
+   * перевод миллисекунд в кадры при FPS текущего клипа и текущей скорости.
    */
-  private computeIntervals(): void {
+  private computeIntervals(index = this.clipIndex): void {
     if (!this.plan || this.clips.length === 0) {
       this.crossfadeFrames = 0;
       this.gapFrames = 0;
       return;
     }
-    const fps = this.options.fps ?? this.clips[0].fps;
+    const fps = this.clipFps(index);
     const framesPerMs = (fps * this.plan.speed) / 1000;
     // Первый отрезок с зоной входа — второй клип; для единственного клипа 0.
-    const fadeMs = this.plan.segments.length > 1 ? this.plan.segments[1].fadeInMs : 0;
+    const fadeMs =
+      index > 0
+        ? (this.plan.segments[index]?.fadeInMs ?? 0)
+        : this.plan.segments.length > 1
+          ? this.plan.segments[1].fadeInMs
+          : 0;
     this.crossfadeFrames = Math.max(0, Math.round(fadeMs * framesPerMs));
     this.gapFrames = Math.max(0, Math.round(this.plan.gapMs * framesPerMs));
   }
 
-  /** Начать воспроизведение с текущего места. */
+  /** Обновить период таймера, если в очереди встретился клип с другим FPS. */
+  private syncTimerInterval(): void {
+    if (this.timer === null) return;
+    const interval = this.currentIntervalMs();
+    if (Math.abs(interval - this.timerIntervalMs) < 0.01) return;
+    globalThis.clearInterval(this.timer);
+    this.timerIntervalMs = interval;
+    this.timer = globalThis.setInterval(() => this.tick(), interval) as unknown as number;
+  }
+
+  /** Начать воспроизведение с текущего места (или с начала, если очередь уже доиграна). */
   start(): void {
     if (this.clips.length === 0 || this.isPlaying) return;
-    const fps = this.options.fps ?? this.clips[0].fps;
-    const speed = this.plan?.speed ?? 1;
-    const interval = 1000 / (fps * speed);
+    const lastClip = this.clips[this.clips.length - 1];
+    if (
+      this.clipIndex >= this.clips.length - 1 &&
+      this.frameIndex >= lastClip.frames &&
+      this.tailLeft === 0 &&
+      this.gapLeft === 0
+    ) {
+      this.clipIndex = 0;
+      this.frameIndex = 0;
+      this.previous = this.last = this.rendered = neutralFrame();
+      this.resetSmoothing();
+      this.computeIntervals(0);
+    }
     if (this.coordinateSpaces.some(Boolean) && typeof globalThis.requestAnimationFrame === "function") {
-      this.startInterpolated(interval);
+      this.startInterpolated();
     } else {
+      const interval = this.currentIntervalMs();
+      this.timerIntervalMs = interval;
       this.timer = globalThis.setInterval(() => this.tick(), interval) as unknown as number;
     }
   }
 
   /** Между отметками клипа поза обновляется с частотой отрисовки экрана. */
-  private startInterpolated(interval: number): void {
+  private startInterpolated(): void {
     let boundary: number | undefined;
     // Для одиночного клипа нейтраль смешивается с первым кадром до жеста,
     // чтобы вступление не ослабляло движение в начале записи.
-    let frameDuration = this.clips.length === 1 && this.frameIndex === 0 ? 130 : interval;
+    let introFade = this.clips.length === 1 && this.frameIndex === 0;
+    let frameDuration = introFade ? 130 : this.currentIntervalMs();
     this.renderFrom = this.renderTo = this.rendered;
     const step = (): void => {
       this.renderFrom = this.renderTo;
@@ -170,16 +210,19 @@ export class ClipPlayer {
         boundary = now;
         step();
       } else {
-        if (now - boundary > frameDuration + 4 * interval) {
+        const activeInterval = this.currentIntervalMs();
+        if (now - boundary > frameDuration + 4 * activeInterval) {
           // После скрытой вкладки продолжить жест без мгновенного догона.
           boundary = now;
-          frameDuration = interval;
+          introFade = false;
           step();
+          frameDuration = this.currentIntervalMs();
         } else {
-          while (now - boundary >= frameDuration && this.animationFrame === scheduled) {
+          while (now - boundary + 1e-6 >= frameDuration && this.animationFrame === scheduled) {
             boundary += frameDuration;
-            frameDuration = interval;
+            introFade = false;
             step();
+            frameDuration = this.currentIntervalMs();
           }
         }
       }
@@ -187,9 +230,9 @@ export class ClipPlayer {
       const progress = (now - boundary) / frameDuration;
       this.draw(this.renderFrom === this.renderTo
         ? this.renderTo
-        : frameDuration === interval
-          ? lerpFrames(this.renderFrom, this.renderTo, progress)
-          : crossfade(this.renderFrom, this.renderTo, progress));
+        : introFade
+          ? crossfade(this.renderFrom, this.renderTo, progress)
+          : lerpFrames(this.renderFrom, this.renderTo, progress));
       this.animationFrame = globalThis.requestAnimationFrame(render);
     };
     this.animationFrame = globalThis.requestAnimationFrame(render);
@@ -197,7 +240,7 @@ export class ClipPlayer {
 
   private draw(frame: RetargetedFrame): void {
     this.rendered = frame;
-    if (frame.bones || frame.leftFingers || frame.rightFingers || frame.face) {
+    if (frame.bones || frame.leftFingers || frame.rightFingers || frame.face || frame.expressions) {
       applyRetargetedFrame(this.vrm, frame);
     } else {
       resetToNeutral(this.vrm);
@@ -228,6 +271,7 @@ export class ClipPlayer {
     if (this.timer !== null) {
       globalThis.clearInterval(this.timer);
       this.timer = null;
+      this.timerIntervalMs = 0;
     }
   }
 
@@ -337,6 +381,8 @@ export class ClipPlayer {
     this.resetSmoothing();
     this.clipIndex += 1;
     this.frameIndex = 0;
+    this.computeIntervals(this.clipIndex);
+    this.syncTimerInterval();
     this.options.onClip?.(this.clipIndex);
   }
 
@@ -347,6 +393,8 @@ export class ClipPlayer {
     this.gapLeft = 0;
     this.tailLeft = 0;
     this.resetSmoothing();
+    this.computeIntervals(0);
+    this.syncTimerInterval();
     this.previous = this.last;
     this.options.onClip?.(0);
   }

@@ -1,0 +1,82 @@
+{% extends "panel/base_panel.html" %}
+
+{% block title %}Очередь слов · Админка{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Словарь</p>
+      <h1>Неизвестные слова</h1>
+      <p class="lead">Слова, которых не хватило на лекциях (сверху самые частые).</p>
+    </div>
+  </header>
+
+  <form class="panel-toolbar" method="get" action="{% url 'panel:unknown-words' %}">
+    <label class="panel-select-field">
+      <span class="sr-only">Язык</span>
+      <select name="lang">
+        <option value="">Все языки</option>
+        {% for code, label in languages %}
+          <option value="{{ code }}"{% if lang == code %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button button-small" type="submit">Показать</button>
+  </form>
+
+  {% if words %}
+    <div class="panel-table-wrap">
+      <table class="panel-table">
+        <thead>
+          <tr>
+            <th>Слово</th>
+            <th>Повторов</th>
+            <th>Язык</th>
+            <th>Статус</th>
+            <th>Последний раз</th>
+            <th class="panel-col-actions">Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for word in words %}
+            <tr>
+              <td><strong>{{ word.lemma }}</strong></td>
+              <td>{{ word.count }}</td>
+              <td><span class="pill pill-neutral">{{ word.get_lang_display }}</span></td>
+              <td>
+                <span class="pill {% if word.status == 'queued' %}pill-warning{% else %}pill-neutral{% endif %}">
+                  {{ word.get_status_display }}
+                </span>
+              </td>
+              <td class="panel-meta">{{ word.last_seen_at|date:"d.m.Y H:i" }}</td>
+              <td class="panel-col-actions">
+                <div class="panel-row-actions">
+                  {% if word.status == 'new' %}
+                    <form method="post" action="{% url 'dictionary:unknown-word-action' word_id=word.pk %}">
+                      {% csrf_token %}
+                      <button class="button button-small button-secondary" type="submit" name="action" value="queue">
+                        В работу
+                      </button>
+                    </form>
+                  {% elif word.status == 'queued' %}
+                    <a class="button button-small" href="{% url 'dictionary:record' %}?word={{ word.pk }}">Записать</a>
+                    <form method="post" action="{% url 'dictionary:unknown-word-action' word_id=word.pk %}">
+                      {% csrf_token %}
+                      <button class="button button-small button-secondary" type="submit" name="action" value="recorded">
+                        Записано
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-card">
+      <p class="panel-empty">Нераспознанных слов в очереди нет.</p>
+    </div>
+  {% endif %}
+{% endblock %}

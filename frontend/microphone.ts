@@ -13,6 +13,8 @@
 
 import {
   encodeWav,
+  preprocessSpeechAudio,
+  splitLongSpeech,
   uploadPhrase,
   type UploadPhraseOptions,
 } from "./audio-phrase";
@@ -38,6 +40,8 @@ export type MicrophoneSetupOptions = {
   phraseUrl: string;
   /** CSRF-токен страницы панели. */
   csrfToken: string;
+  /** Таймаут автовыключения при тишине, мс (по умолчанию 5 с; <=0 отключает). */
+  idleTimeoutMs?: number;
   /** Подмена VAD в тестах. */
   loadRecorder?: () => Promise<VadRecorder>;
   /** Подмена отправки в тестах. */
@@ -54,6 +58,7 @@ export type MicrophoneElements = {
 
 type StatusState = "idle" | "loading" | "listening" | "speech" | "uploading" | "error";
 
+export const DEFAULT_IDLE_TIMEOUT_MS = 5_000;
 const STATUS_IDLE = "Микрофон выключен. Можно ввести фразу текстом.";
 
 function errorText(error: unknown): string {
@@ -119,10 +124,12 @@ export class MicrophoneController {
   private readonly upload: (options: UploadPhraseOptions) => Promise<void>;
   private recorder: VadDispose | null = null;
   private uploadChain: Promise<void> = Promise.resolve();
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private runToken = 0;
   private starting = false;
   private active = false;
   private speechActive = false;
+  private autoStoppedByIdle = false;
   private disabled = false;
   private disposed = false;
   private pendingUploads = 0;
@@ -164,6 +171,7 @@ export class MicrophoneController {
     }
     const token = ++this.runToken;
     this.starting = true;
+    this.autoStoppedByIdle = false;
     this.lastError = "";
     this.render();
 
@@ -184,6 +192,7 @@ export class MicrophoneController {
       this.recorder = dispose;
       this.active = true;
       this.speechActive = false;
+      this.resetIdleTimer();
     } catch (error) {
       if (token === this.runToken && !this.disposed) {
         this.lastError = microphoneErrorMessage(error);
@@ -196,7 +205,9 @@ export class MicrophoneController {
     }
   }
 
-  async stop(): Promise<void> {
+  async stop(reason: "manual" | "idle" = "manual"): Promise<void> {
+    this.clearIdleTimer();
+    this.autoStoppedByIdle = reason === "idle";
     if (this.disposed && !this.recorder) {
       this.active = false;
       this.starting = false;
@@ -239,9 +250,30 @@ export class MicrophoneController {
     await this.uploadChain.catch(() => undefined);
   }
 
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      globalThis.clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private resetIdleTimer(): void {
+    this.clearIdleTimer();
+    if (this.disposed || !this.active || this.speechActive) return;
+    const timeoutMs = this.options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return;
+    this.idleTimer = globalThis.setTimeout(() => {
+      this.idleTimer = null;
+      if (!this.disposed && this.active && !this.speechActive) {
+        void this.stop("idle");
+      }
+    }, timeoutMs);
+  }
+
   private onSpeechStart(): void {
     if (this.disposed) return;
     this.speechActive = true;
+    this.clearIdleTimer();
     this.lastError = "";
     this.render();
   }
@@ -249,46 +281,58 @@ export class MicrophoneController {
   private onSpeechEnd(): void {
     if (this.disposed) return;
     this.speechActive = false;
+    this.resetIdleTimer();
     this.render();
   }
 
   private onSpeechAvailable(data: SpeechData): void {
     if (this.disposed || this.disabled || data.audioData.length === 0) return;
     this.speechActive = false;
+    this.resetIdleTimer();
 
-    let wav: Uint8Array;
+    let wavChunks: Uint8Array[];
     try {
-      wav = encodeWav(data.audioData, data.sampleRate);
+      const cleaned = preprocessSpeechAudio(data.audioData, data.sampleRate);
+      if (!cleaned) {
+        this.render();
+        return;
+      }
+      const segments = splitLongSpeech(cleaned, data.sampleRate);
+      wavChunks = segments.map((segment) => encodeWav(segment, data.sampleRate));
     } catch (error) {
       this.lastError = `Не удалось упаковать фразу: ${errorText(error)}`;
       this.render();
       return;
     }
 
-    this.pendingUploads += 1;
-    this.render();
-    const task = this.uploadChain.then(async () => {
-      if (this.disposed) return;
-      await this.upload({
-        url: this.options.phraseUrl,
-        csrfToken: this.options.csrfToken,
-        audio: wav,
-        filename: `phrase-${Date.now()}.wav`,
-        fetchImpl: this.options.fetchImpl,
+    for (let i = 0; i < wavChunks.length; i += 1) {
+      const wav = wavChunks[i];
+      const suffix = wavChunks.length > 1 ? `-p${i + 1}` : "";
+      this.pendingUploads += 1;
+      this.render();
+      const task = this.uploadChain.then(async () => {
+        if (this.disposed) return;
+        await this.upload({
+          url: this.options.phraseUrl,
+          csrfToken: this.options.csrfToken,
+          audio: wav,
+          filename: `phrase-${Date.now()}${suffix}.wav`,
+          fetchImpl: this.options.fetchImpl,
+        });
       });
-    });
-    this.uploadChain = task
-      .then(() => {
-        this.sentPhrases += 1;
-        this.lastError = "";
-      })
-      .catch((error: unknown) => {
-        this.lastError = `Не удалось отправить фразу: ${errorText(error)}`;
-      })
-      .finally(() => {
-        this.pendingUploads = Math.max(0, this.pendingUploads - 1);
-        this.render();
-      });
+      this.uploadChain = task
+        .then(() => {
+          this.sentPhrases += 1;
+          this.lastError = "";
+        })
+        .catch((error: unknown) => {
+          this.lastError = `Не удалось отправить фразу: ${errorText(error)}`;
+        })
+        .finally(() => {
+          this.pendingUploads = Math.max(0, this.pendingUploads - 1);
+          this.render();
+        });
+    }
   }
 
   private statusView(): { state: StatusState; text: string } {
@@ -319,6 +363,15 @@ export class MicrophoneController {
     }
     if (this.disabled) {
       return { state: "idle", text: "Микрофон недоступен." };
+    }
+    if (this.autoStoppedByIdle) {
+      return {
+        state: "idle",
+        text:
+          this.sentPhrases > 0
+            ? `Микрофон выключен после 5 с тишины. Отправлено фраз: ${this.sentPhrases}.`
+            : "Микрофон автоматически выключен после 5 с тишины.",
+      };
     }
     if (this.sentPhrases > 0) {
       return {

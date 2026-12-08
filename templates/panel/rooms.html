@@ -1,0 +1,77 @@
+{% extends "panel/base_panel.html" %}
+
+{% block title %}Комнаты · Админка{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Лекции</p>
+      <h1>Комнаты</h1>
+      <p class="lead">Активные и завершённые лекционные комнаты.</p>
+    </div>
+    <div class="panel-header-actions">
+      <a class="button button-small" href="{% url 'rooms:create' %}">+ Создать комнату</a>
+    </div>
+  </header>
+
+  <div class="panel-tabs">
+    <a class="panel-tab{% if not status %} is-active{% endif %}" href="{% url 'panel:rooms' %}">Все</a>
+    <a class="panel-tab{% if status == 'open' %} is-active{% endif %}" href="{% url 'panel:rooms' %}?status=open">Открытые</a>
+    <a class="panel-tab{% if status == 'closed' %} is-active{% endif %}" href="{% url 'panel:rooms' %}?status=closed">Закрытые</a>
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="panel-table-wrap">
+      <table class="panel-table">
+        <thead>
+          <tr>
+            <th>Название</th>
+            <th>ID комнаты</th>
+            <th>Преподаватель</th>
+            <th>Язык</th>
+            <th>Участников</th>
+            <th>Статус</th>
+            <th class="panel-col-actions">Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for room in page_obj %}
+            <tr>
+              <td>
+                <strong>{{ room.title }}</strong>
+                <p class="panel-meta">{{ room.created_at|date:"d.m.Y H:i" }}</p>
+              </td>
+              <td><code>{{ room.join_code }}</code></td>
+              <td class="panel-meta">{{ room.owner.display_name }}</td>
+              <td><span class="pill pill-neutral">{{ room.get_lang_display }}</span></td>
+              <td>{{ room.participants_total }}</td>
+              <td>
+                <span class="pill {% if room.is_open %}pill-success{% else %}pill-neutral{% endif %}">
+                  {{ room.get_status_display }}
+                </span>
+              </td>
+              <td class="panel-col-actions">
+                <div class="panel-row-actions">
+                  <a class="button button-small button-secondary" href="{% url 'rooms:detail' join_code=room.join_code %}">Открыть</a>
+                  {% if room.is_open %}
+                    <form method="post" action="{% url 'panel:room-close' room_id=room.pk %}">
+                      {% csrf_token %}
+                      <button class="button button-small button-danger-ghost" type="submit"
+                              data-confirm="Закрыть комнату «{{ room.title }}» ({{ room.join_code }})?">
+                        Закрыть
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-card">
+      <p class="panel-empty">Комнат пока нет.</p>
+    </div>
+  {% endif %}
+{% endblock %}

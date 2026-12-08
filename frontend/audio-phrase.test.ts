@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   PhraseUploadError,
   encodeWav,
+  preprocessSpeechAudio,
+  splitLongSpeech,
   uploadPhrase,
 } from "./audio-phrase";
 
@@ -148,5 +150,74 @@ describe("uploadPhrase", () => {
         fetchImpl,
       }),
     ).rejects.toThrow(PhraseUploadError);
+  });
+
+  it("повторяет отправку при временной ошибке 503", async () => {
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("busy", { status: 503 });
+      }
+      return new Response(JSON.stringify({ status: "accepted" }), { status: 202 });
+    }) as typeof fetch;
+
+    await uploadPhrase({
+      url: "/phrase/",
+      csrfToken: "token",
+      audio: new Uint8Array([1, 2, 3]),
+      fetchImpl,
+    });
+
+    expect(attempts).toBe(2);
+  });
+});
+
+describe("preprocessSpeechAudio & splitLongSpeech", () => {
+  it("отбрасывает тишину и короткий щелчок, нормализует тихую речь и обрезает паузы", () => {
+    const sr = 16_000;
+    // Чистая тишина / фон → null.
+    expect(preprocessSpeechAudio(new Float32Array(sr), sr)).toBeNull();
+
+    // Короткий 40 мс щелчок → null.
+    const click = new Float32Array(sr);
+    for (let i = 1000; i < 1640; i += 1) {
+      click[i] = 0.25 * Math.sin((2 * Math.PI * 500 * i) / sr);
+    }
+    expect(preprocessSpeechAudio(click, sr)).toBeNull();
+
+    // Тихая речь (0.5 с) окружённая 1 с тишины с каждой стороны + DC-смещение 0.2.
+    const padded = new Float32Array(sr * 2.5);
+    for (let i = 0; i < padded.length; i += 1) padded[i] = 0.2;
+    for (let i = sr; i < Math.round(sr * 1.5); i += 1) {
+      padded[i] += 0.03 * Math.sin((2 * Math.PI * 300 * i) / sr);
+    }
+    const cleaned = preprocessSpeechAudio(padded, sr);
+    expect(cleaned).not.toBeNull();
+    // Лишние паузы обрезаны, но оставлен аккуратный паддинг вокруг речи.
+    expect(cleaned!.length).toBeLessThan(sr * 1.2);
+    expect(cleaned!.length).toBeGreaterThan(sr * 0.5);
+    // Громкость поднята, DC-смещение убрано и клиппинга нет.
+    let maxAbs = 0;
+    for (let i = 0; i < cleaned!.length; i += 1) {
+      maxAbs = Math.max(maxAbs, Math.abs(cleaned![i]));
+    }
+    expect(maxAbs).toBeGreaterThan(0.1);
+    expect(maxAbs).toBeLessThanOrEqual(0.99);
+  });
+
+  it("делит слишком длинную фразу по самой тихой точке", () => {
+    const sr = 1000;
+    const longSpeech = new Float32Array(sr * 20);
+    for (let i = 0; i < longSpeech.length; i += 1) {
+      // Тихая пауза вокруг 12-й секунды.
+      const inPause = i >= 11_800 && i <= 12_200;
+      longSpeech[i] = inPause ? 0.001 : 0.2 * Math.sin((2 * Math.PI * 200 * i) / sr);
+    }
+    const chunks = splitLongSpeech(longSpeech, sr, 15);
+    expect(chunks.length).toBe(2);
+    expect(chunks[0].length).toBeGreaterThanOrEqual(11_700);
+    expect(chunks[0].length).toBeLessThanOrEqual(12_300);
+    expect(chunks[0].length + chunks[1].length).toBe(longSpeech.length);
   });
 });

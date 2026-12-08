@@ -1,0 +1,137 @@
+{% extends "panel/base_panel.html" %}
+
+{% block title %}Словарь жестов · Админка{% endblock %}
+
+{% block panel_content %}
+  <header class="panel-header">
+    <div>
+      <p class="eyebrow">Словарь</p>
+      <h1>Словарь жестов</h1>
+      <p class="lead">Поиск, просмотр на 3D-аватаре, редактирование и удаление жестов.</p>
+    </div>
+    <div class="panel-header-actions">
+      <a class="button button-secondary" href="{% url 'dictionary:import' %}">+ Предложить жест</a>
+    </div>
+  </header>
+
+  <div class="panel-tabs" role="tablist" aria-label="Фильтр по статусу">
+    {% for tab in status_tabs %}
+      <a class="panel-tab{% if status == tab.value %} is-active{% endif %}"
+         href="{% url 'panel:dictionary' %}?status={{ tab.value }}{% if lang %}&lang={{ lang }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">
+        <span>{{ tab.label }}</span>
+        <span class="panel-tab-count">{{ tab.count }}</span>
+      </a>
+    {% endfor %}
+  </div>
+
+  <form class="panel-toolbar" method="get" action="{% url 'panel:dictionary' %}">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <label class="panel-search-field">
+      <span class="sr-only">Поиск по названию жеста</span>
+      <input type="search" name="q" value="{{ q }}" placeholder="Поиск по названию или описанию жеста…">
+    </label>
+    <label class="panel-select-field">
+      <span class="sr-only">Язык</span>
+      <select name="lang">
+        <option value="">Все языки</option>
+        {% for code, label in languages %}
+          <option value="{{ code }}"{% if lang == code %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button button-small" type="submit">Найти</button>
+    {% if q or lang or status %}
+      <a class="button button-small button-secondary" href="{% url 'panel:dictionary' %}">Сбросить</a>
+    {% endif %}
+  </form>
+
+  {% if page_obj.object_list %}
+    <div class="panel-table-wrap">
+      <table class="panel-table">
+        <thead>
+          <tr>
+            <th>Жест</th>
+            <th>Язык</th>
+            <th>Статус</th>
+            <th>Клип</th>
+            <th>Автор</th>
+            <th class="panel-col-actions">Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sign in page_obj %}
+            {% with clip=sign.best_clip %}
+              <tr>
+                <td>
+                  <a class="panel-row-link" href="{% url 'panel:sign-detail' sign_id=sign.pk %}">{{ sign.gloss }}</a>
+                  {% if sign.description %}
+                    <p class="panel-meta panel-clamp">{{ sign.description }}</p>
+                  {% endif %}
+                </td>
+                <td><span class="pill pill-neutral">{{ sign.get_lang_display }}</span></td>
+                <td>
+                  <span class="pill {% if sign.status == 'verified' %}pill-success{% elif sign.status == 'review' %}pill-warning{% elif sign.status == 'rejected' %}pill-danger{% else %}pill-neutral{% endif %}">
+                    {{ sign.get_status_display }}
+                  </span>
+                </td>
+                <td class="panel-meta">
+                  {% if clip %}
+                    {% if clip.is_animation %}
+                      Анимация ({{ clip.duration_ms }} мс)
+                    {% else %}
+                      {{ clip.frames }} к. · {{ clip.fps }} fps
+                    {% endif %}
+                  {% else %}
+                    Нет клипа
+                  {% endif %}
+                </td>
+                <td class="panel-meta">
+                  {% if sign.recorded_by %}{{ sign.recorded_by.display_name }}{% else %}Словарь{% endif %}
+                </td>
+                <td class="panel-col-actions">
+                  <div class="panel-row-actions">
+                    <a class="button button-small button-secondary" href="{% url 'panel:sign-detail' sign_id=sign.pk %}">Открыть</a>
+                    <form method="post" action="{% url 'panel:sign-delete' sign_id=sign.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <button class="button button-small button-danger-ghost" type="submit"
+                              data-confirm="Удалить жест «{{ sign.gloss }}» навсегда? Все его клипы и видео тоже будут удалены.">
+                        Удалить
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endwith %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+      <nav class="panel-pagination" aria-label="Страницы словаря">
+        <span class="panel-meta">
+          Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }} (всего {{ page_obj.paginator.count }})
+        </span>
+        <div class="panel-pagination-links">
+          {% if page_obj.has_previous %}
+            <a class="button button-small button-secondary"
+               href="?page={{ page_obj.previous_page_number }}{% if status %}&status={{ status }}{% endif %}{% if lang %}&lang={{ lang }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">
+              ← Назад
+            </a>
+          {% endif %}
+          {% if page_obj.has_next %}
+            <a class="button button-small button-secondary"
+               href="?page={{ page_obj.next_page_number }}{% if status %}&status={{ status }}{% endif %}{% if lang %}&lang={{ lang }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">
+              Вперёд →
+            </a>
+          {% endif %}
+        </div>
+      </nav>
+    {% endif %}
+  {% else %}
+    <div class="panel-card">
+      <p class="panel-empty">По выбранным параметрам жесты не найдены.</p>
+    </div>
+  {% endif %}
+{% endblock %}

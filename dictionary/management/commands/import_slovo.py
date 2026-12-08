@@ -27,6 +27,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from dictionary.models import (
@@ -80,6 +81,23 @@ class Command(BaseCommand):
             action="store_true",
             help="Перезаписать клип, даже если такой файл уже импортирован.",
         )
+        parser.add_argument(
+            "--skip-existing",
+            action="store_true",
+            help="Пропускать глоссы, у которых уже есть проверенный клип в словаре.",
+        )
+        parser.add_argument(
+            "--sync-bundled",
+            action="store_true",
+            help="Обновлять комплектные клипы Slovo, сохраняя записи редакторов и решения экспертов.",
+        )
+        parser.add_argument(
+            "--upgrade-legacy-fps",
+            type=int,
+            default=0,
+            metavar="FPS",
+            help="Заменить существующий клип landmarks с указанным FPS (например, 60) даже при --skip-existing.",
+        )
 
     def handle(self, *args, **options):
         root = Path(options["path"])
@@ -102,6 +120,15 @@ class Command(BaseCommand):
         dry_run = options["dry_run"]
         replace = options["replace_clips"]
         force = options["force"]
+        skip_existing = options["skip_existing"]
+        sync_bundled = options["sync_bundled"]
+        upgrade_legacy_fps = int(options["upgrade_legacy_fps"] or 0)
+        dataset_name = str(manifest.get("dataset") or "Slovo").strip()
+        description = (
+            f"Импорт жеста {dataset_name}"
+            if dataset_name and "/" not in dataset_name and "\\" not in dataset_name
+            else "Импорт жеста Slovo"
+        )
 
         planned = [
             (gloss.upper(), info)
@@ -142,11 +169,50 @@ class Command(BaseCommand):
 
             signs = Sign.objects.filter(gloss=gloss, lang=lang)
             sign = signs.filter(status=SignStatus.VERIFIED).first() or signs.first()
+            if sync_bundled and sign is not None and (
+                sign.description != "Импорт жеста Slovo"
+                or sign.status != SignStatus.VERIFIED
+                or sign.recorded_by_id
+                or sign.verified_at
+                or sign.verified_by_id
+            ):
+                skipped += 1
+                self.stdout.write(f"  = {gloss} сохранена редакторская версия")
+                continue
+            legacy_clips = (
+                list(
+                    sign.clips.filter(
+                        format=ClipFormat.LANDMARKS,
+                        fps=upgrade_legacy_fps,
+                    )
+                )
+                if (sign is not None and upgrade_legacy_fps > 0)
+                else []
+            )
+            if (
+                skip_existing
+                and not legacy_clips
+                and sign is not None
+                and sign.status == SignStatus.VERIFIED
+                and sign.best_clip is not None
+            ):
+                skipped += 1
+                self.stdout.write(f"  = {gloss} уже есть в словаре (пропущен)")
+                continue
             existing = None
             if sign is not None:
                 # Тот же клип уже прикреплён к жесту? Сравниваем содержимое, чтобы
                 # повторный импорт не плодил версии и DictionaryVersion.
-                for candidate in sign.clips.filter(format=ClipFormat.LANDMARKS, frames=meta.frames):
+                candidates = sign.clips.filter(format=ClipFormat.LANDMARKS, frames=meta.frames)
+                if sync_bundled:
+                    # Историческая версия с теми же байтами ещё не означает,
+                    # что проигрыватель выдаёт именно этот клип.
+                    best = sign.best_clip
+                    if best is not None and best.is_animation:
+                        skipped += 1
+                        continue
+                    candidates = [best] if best and best.frames == meta.frames else []
+                for candidate in candidates:
                     try:
                         same = default_storage.read(candidate.file.name) == blob
                     except OSError:
@@ -157,6 +223,7 @@ class Command(BaseCommand):
             if (
                 existing is not None
                 and not force
+                and not legacy_clips
                 and not (status == SignStatus.VERIFIED and sign.status != status)
             ):
                 skipped += 1
@@ -176,7 +243,7 @@ class Command(BaseCommand):
                             gloss=gloss,
                             lang=lang,
                             status=status,
-                            description="Импорт жеста Slovo",
+                            description=description,
                         )
                         created_signs += 1
                         if status == SignStatus.VERIFIED:
@@ -185,14 +252,25 @@ class Command(BaseCommand):
                         sign.status = status
                         sign.save(update_fields=("status", "updated_at"))
                         verified_new += 1
-                    if existing is not None and not force:
-                        clip = existing
-                    elif replace:
+                    if replace:
                         for clip in sign.clips.all():
                             self._delete_clip_file(clip)
                             clip.delete()
                             replaced_clips += 1
-                    if existing is None or force:
+                    elif legacy_clips:
+                        for clip in legacy_clips:
+                            self._delete_clip_file(clip)
+                            clip.delete()
+                            replaced_clips += 1
+                    if existing is not None and not force and not replace:
+                        clip = existing
+                        # Если существует более свежая версия другого клипа (например,
+                        # старый 24fps после удаления 60fps), перевыпускаем чистую версию сверху.
+                        latest = sign.clips.order_by("-version").first()
+                        if latest is not None and latest.pk != existing.pk:
+                            clip = self._attach_clip(sign, blob, meta)
+                            created_clips += 1
+                    else:
                         clip = self._attach_clip(sign, blob, meta)
                         created_clips += 1
             except Exception as exc:  # noqa: BLE001 — один сбой не должен рвать импорт
@@ -233,7 +311,8 @@ class Command(BaseCommand):
 
     def _attach_clip(self, sign: Sign, blob: bytes, meta) -> SignClip:
         """Сохранить файл в media и создать запись ``SignClip``."""
-        version = sign.clips.count() + 1
+        max_version = sign.clips.aggregate(max_v=Max("version"))["max_v"] or 0
+        version = max_version + 1
         slug = _ascii_slug(sign.gloss) or "sign"
         name = f"{sign.pk}-{slug}-v{version}.json.gz"
         stamp = timezone.now().strftime("%Y/%m")

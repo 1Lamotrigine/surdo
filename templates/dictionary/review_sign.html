@@ -11,13 +11,62 @@
       <span class="badge">{{ sign.get_lang_display }}</span>
       <span class="badge">{{ sign.get_status_display }}</span>
       {% if sign.recorded_by %}
-        <span>Записал: {{ sign.recorded_by.name|default:sign.recorded_by.email }}</span>
+        <span>Записал: {{ sign.recorded_by.display_name }}</span>
       {% endif %}
     </p>
 
     {% if sign.description %}
       <p class="lead">{{ sign.description }}</p>
     {% endif %}
+
+    <section class="dup-panel {% if duplicates %}dup-panel-warn{% else %}dup-panel-ok{% endif %}" aria-label="Проверка на дубликаты">
+      <div class="dup-panel-head">
+        <h2>Проверка на дубликаты в словаре</h2>
+        {% if duplicates %}
+          <span class="pill pill-warning">Найдено: {{ duplicates|length }}</span>
+        {% else %}
+          <span class="pill pill-success">Дубликатов нет</span>
+        {% endif %}
+      </div>
+
+      {% if duplicates %}
+        <p class="panel-meta">В словаре уже найдены совпадающие или похожие жесты — это поможет принять решение об отказе.</p>
+        <ul class="dup-list">
+          {% for item in duplicates %}
+            <li class="dup-item">
+              <div class="dup-item-main">
+                {% if user.is_admin %}
+                  <a class="panel-row-link" href="{% url 'panel:sign-detail' sign_id=item.id %}">{{ item.gloss }}</a>
+                {% else %}
+                  <strong>{{ item.gloss }}</strong>
+                {% endif %}
+                <span class="pill {% if item.match_type == 'exact' %}pill-danger{% else %}pill-warning{% endif %}">
+                  {{ item.match_label }} · {{ item.similarity }}%
+                </span>
+                <span class="pill {% if item.status == 'verified' %}pill-success{% elif item.status == 'review' %}pill-warning{% else %}pill-neutral{% endif %}">
+                  {{ item.status_label }}
+                </span>
+              </div>
+              <div class="dup-item-actions">
+                {% if user.is_admin %}
+                  <a class="button button-small button-secondary" href="{% url 'panel:sign-detail' sign_id=item.id %}">Открыть</a>
+                {% endif %}
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="comment" value="Дубликат уже существующего жеста «{{ item.gloss }}».">
+                  <button class="button button-small button-danger" type="submit" name="decision" value="reject"
+                          data-confirm="Отклонить «{{ sign.gloss }}» как дубликат жеста «{{ item.gloss }}»?">
+                    Отклонить как дубликат
+                  </button>
+                </form>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="panel-meta">Похожих и совпадающих жестов для «{{ sign.gloss }}» в этом языке не найдено.</p>
+      {% endif %}
+    </section>
 
     <div class="review-media">
     {% if sign.source_video %}
@@ -76,6 +125,12 @@
                 data-confirm="Отклонить жест? Редактор увидит комментарий.">
           Отклонить
         </button>
+        {% if user.is_admin %}
+          <button class="button button-danger-ghost" type="submit" name="decision" value="delete"
+                  data-confirm="Удалить жест «{{ sign.gloss }}» навсегда?">
+            Удалить жест
+          </button>
+        {% endif %}
         <a class="button button-secondary" href="{% url 'dictionary:review-queue' %}">
           Назад к очереди
         </a>

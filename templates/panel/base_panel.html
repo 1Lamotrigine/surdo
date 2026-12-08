@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <div class="panel-shell">
+    <aside class="panel-sidebar" aria-label="Навигация админки">
+      <div class="panel-sidebar-head">
+        <p class="eyebrow">Управление</p>
+        <h2 class="panel-brand-title">Панель админа</h2>
+      </div>
+
+      <nav class="panel-nav">
+        <a class="panel-nav-link{% if panel_tab == 'dashboard' %} is-active{% endif %}" href="{% url 'panel:dashboard' %}">
+          <span>Обзор</span>
+        </a>
+        <a class="panel-nav-link{% if panel_tab == 'reviews' %} is-active{% endif %}" href="{% url 'panel:reviews' %}">
+          <span>Проверка жестов</span>
+          {% if nav.review_count %}
+            <span class="panel-count panel-count-accent">{{ nav.review_count }}</span>
+          {% endif %}
+        </a>
+        <a class="panel-nav-link{% if panel_tab == 'dictionary' %} is-active{% endif %}" href="{% url 'panel:dictionary' %}">
+          <span>Словарь жестов</span>
+          <span class="panel-count">{{ nav.sign_count }}</span>
+        </a>
+        <a class="panel-nav-link{% if panel_tab == 'users' %} is-active{% endif %}" href="{% url 'panel:users' %}">
+          <span>Пользователи</span>
+          <span class="panel-count">{{ nav.user_count }}</span>
+        </a>
+        <a class="panel-nav-link{% if panel_tab == 'rooms' %} is-active{% endif %}" href="{% url 'panel:rooms' %}">
+          <span>Комнаты</span>
+          {% if nav.open_rooms_count %}
+            <span class="panel-count panel-count-success">{{ nav.open_rooms_count }}</span>
+          {% endif %}
+        </a>
+        <a class="panel-nav-link{% if panel_tab == 'unknown-words' %} is-active{% endif %}" href="{% url 'panel:unknown-words' %}">
+          <span>Очередь слов</span>
+          {% if nav.unknown_count %}
+            <span class="panel-count">{{ nav.unknown_count }}</span>
+          {% endif %}
+        </a>
+      </nav>
+
+      <div class="panel-sidebar-foot">
+        <p class="panel-foot-label">Инструменты</p>
+        <a class="panel-nav-link panel-nav-subtle" href="{% url 'dictionary:record' %}">Записать жест с камеры</a>
+        <a class="panel-nav-link panel-nav-subtle" href="{% url 'admin:index' %}">Django Admin</a>
+      </div>
+    </aside>
+
+    <section class="panel-main">
+      {% block panel_content %}{% endblock %}
+    </section>
+  </div>
+{% endblock %}

@@ -180,6 +180,27 @@ export class HolisticDetector {
     };
   }
 
+  /** Один проход модели: мировые точки для распознавания и экранные для оверлея скелета. */
+  detectForSign(
+    video: HTMLVideoElement,
+    timestampMs: number,
+  ): { world: Omit<HolisticFrame, "face">; screen: HolisticFrame } {
+    const result = this.detectRaw(video, timestampMs);
+    return {
+      world: {
+        pose: normalizeLandmarkSet(result.poseWorldLandmarks),
+        leftHand: normalizeLandmarkSet(result.leftHandWorldLandmarks),
+        rightHand: normalizeLandmarkSet(result.rightHandWorldLandmarks),
+      },
+      screen: {
+        pose: normalizeLandmarkSet(result.poseLandmarks),
+        face: [],
+        leftHand: normalizeLandmarkSet(result.leftHandLandmarks),
+        rightHand: normalizeLandmarkSet(result.rightHandLandmarks),
+      },
+    };
+  }
+
   private detectRaw(video: HTMLVideoElement, timestampMs: number): HolisticRawResult {
     const timestamp = Math.max(Math.round(timestampMs), this.lastTimestamp + 1);
     this.lastTimestamp = timestamp;

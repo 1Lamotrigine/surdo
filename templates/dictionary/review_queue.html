@@ -6,28 +6,43 @@
   <section class="review-page">
     <h1>Жесты на проверке</h1>
     <p class="lead">
-      Утверждённые жесты появятся в словаре. При отклонении автор увидит ваш комментарий.
+      Утверждённые жесты появятся в словаре. Система автоматически проверяет похожие жесты и возможные дубликаты.
     </p>
 
-    {% if signs %}
+    {% if rows %}
       <ul class="review-list">
-        {% for sign in signs %}
-          <li class="review-item">
-            <div class="review-item-main">
-              <p class="review-gloss">{{ sign.gloss }}</p>
-              <p class="review-meta">
-                <span class="badge">{{ sign.get_lang_display }}</span>
-                {% if sign.recorded_by %}
-                  <span>Записал: {{ sign.recorded_by.name|default:sign.recorded_by.email }}</span>
+        {% for row in rows %}
+          {% with sign=row.sign %}
+            <li class="review-item">
+              <div class="review-item-main">
+                <p class="review-gloss">{{ sign.gloss }}</p>
+                <p class="review-meta">
+                  <span class="badge">{{ sign.get_lang_display }}</span>
+                  {% if sign.recorded_by %}
+                    <span>Записал: {{ sign.recorded_by.display_name }}</span>
+                  {% endif %}
+                  <span>{{ sign.created_at|date:"d.m.Y H:i" }}</span>
+                </p>
+                {% if sign.description %}<p class="review-desc">{{ sign.description }}</p>{% endif %}
+                {% if row.duplicates %}
+                  <div class="dup-inline-list">
+                    {% for dup in row.duplicates %}
+                      <span class="pill {% if dup.match_type == 'exact' %}pill-danger{% else %}pill-warning{% endif %}">
+                        {% if dup.match_type == 'exact' %}
+                          Точный дубликат: {{ dup.gloss }} ({{ dup.status_label }})
+                        {% else %}
+                          Похожий: {{ dup.gloss }} · {{ dup.similarity }}% ({{ dup.status_label }})
+                        {% endif %}
+                      </span>
+                    {% endfor %}
+                  </div>
                 {% endif %}
-                <span>{{ sign.created_at|date:"d.m.Y H:i" }}</span>
-              </p>
-              {% if sign.description %}<p class="review-desc">{{ sign.description }}</p>{% endif %}
-            </div>
-            <a class="button" href="{% url 'dictionary:review-sign' sign_id=sign.pk %}">
-              Проверить
-            </a>
-          </li>
+              </div>
+              <a class="button" href="{% url 'dictionary:review-sign' sign_id=sign.pk %}">
+                Проверить
+              </a>
+            </li>
+          {% endwith %}
         {% endfor %}
       </ul>
     {% else %}

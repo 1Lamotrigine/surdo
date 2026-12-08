@@ -14,7 +14,8 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 
-import type { BonePose, FingerPose, RetargetedFace, RetargetedFrame } from "./retarget";
+import { FACIAL_CHANNELS, type FacialWeights } from "./clip";
+import { facialWeights, type BonePose, type FingerPose, type RetargetedFrame } from "./retarget";
 import type { Vec3 } from "./one-euro";
 
 /** Имя кости VRM (значения из `VRMHumanBoneName`). */
@@ -23,9 +24,11 @@ type VrmBone =
   | "spine"
   | "head"
   | "neck"
+  | "leftShoulder"
   | "leftUpperArm"
   | "leftLowerArm"
   | "leftHand"
+  | "rightShoulder"
   | "rightUpperArm"
   | "rightLowerArm"
   | "rightHand"
@@ -36,9 +39,11 @@ type VrmBone =
 
 /** Кости рук и ног туловища: имя ретаргета → имя кости VRM. */
 const BONE_MAP: Record<string, VrmBone> = {
+  RightShoulder: "rightShoulder",
   RightUpperArm: "rightUpperArm",
   RightLowerArm: "rightLowerArm",
   RightHand: "rightHand",
+  LeftShoulder: "leftShoulder",
   LeftUpperArm: "leftUpperArm",
   LeftLowerArm: "leftLowerArm",
   LeftHand: "leftHand",
@@ -47,6 +52,8 @@ const BONE_MAP: Record<string, VrmBone> = {
   LeftUpperLeg: "leftUpperLeg",
   LeftLowerLeg: "leftLowerLeg",
   Spine: "spine",
+  Neck: "neck",
+  Head: "head",
 };
 
 /** Пальцы: префикс имени ретаргета → префикс костей VRM. */
@@ -166,29 +173,12 @@ function applyFingers(vrm: VRM, side: (typeof FINGER_SIDES)[number], fingers: Fi
   }
 }
 
-/**
- * Мимика: взгляд вперёд, мигание, форма рта.
- * Kalidokit отдаёт «раскрытость» в условных единицах; преобразуем в вес 0..1.
- */
-function applyFace(vrm: VRM, face: RetargetedFace): void {
-  const expressions = vrm.expressionManager;
-  if (!expressions) return;
-
-  const blink = clamp(1 - face.eye.l, 0, 1);
-  const blinkOther = clamp(1 - face.eye.r, 0, 1);
-  expressions.setValue("blinkLeft", blinkOther);
-  expressions.setValue("blinkRight", blink);
-
-  // Форма рта: A/E/I/O/U в ответе Kalidokit — веса губ.
-  expressions.setValue("aa", clamp(face.mouth.shape.A, 0, 1));
-  expressions.setValue("ee", clamp(face.mouth.shape.E, 0, 1));
-  expressions.setValue("ih", clamp(face.mouth.shape.I, 0, 1));
-  expressions.setValue("oh", clamp(face.mouth.shape.O, 0, 1));
-  expressions.setValue("ou", clamp(face.mouth.shape.U, 0, 1));
-
-  // Поворот головы: наклон и поворот из углов Kalidokit.
-  applyBoneRotation(vrm, "head", face.head, Math.PI / 3);
-  applyBoneRotation(vrm, "neck", { x: face.head.x * 0.5, y: face.head.y * 0.5, z: 0 }, Math.PI / 4);
+function applyExpressions(vrm: VRM, weights?: FacialWeights): void {
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+  for (const name of FACIAL_CHANNELS) {
+    manager.setValue(name, clamp(weights?.[name] ?? 0, 0, 1));
+  }
 }
 
 /**
@@ -198,10 +188,17 @@ function applyFace(vrm: VRM, face: RetargetedFace): void {
  */
 export function applyRetargetedFrame(vrm: VRM, frame: RetargetedFrame): void {
   if (frame.bones) applyBones(vrm, frame.bones);
+  // Пространственный решатель возвращает уже рассчитанную ориентацию. Любая
+  // компонента эквивалентного Euler-представления может доходить до π.
   const fingerLimit = frame.world ? Math.PI : Math.PI / 2;
   if (frame.leftFingers) applyFingers(vrm, "Left", frame.leftFingers, fingerLimit);
   if (frame.rightFingers) applyFingers(vrm, "Right", frame.rightFingers, fingerLimit);
-  if (frame.face) applyFace(vrm, frame.face);
+  applyExpressions(vrm, facialWeights(frame));
+  if (frame.face) {
+    const head = frame.face.head;
+    applyBoneRotation(vrm, "head", head, Math.PI / 3);
+    applyBoneRotation(vrm, "neck", { x: head.x * 0.5, y: head.y * 0.5, z: 0 }, Math.PI / 4);
+  }
 }
 
 /**
@@ -244,9 +241,5 @@ export function resetToNeutral(vrm: VRM): void {
   // Rest pose — T-поза; опускаем руки, чтобы аватар стоял спокойно.
   applyRelaxedArms(vrm);
 
-  const expressions = vrm.expressionManager;
-  if (!expressions) return;
-  for (const name of ["blinkLeft", "blinkRight", "aa", "ee", "ih", "oh", "ou"]) {
-    expressions.setValue(name, 0);
-  }
+  applyExpressions(vrm);
 }

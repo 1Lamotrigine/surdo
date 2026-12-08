@@ -62,7 +62,6 @@ services:
       # фоне: первая фраза не платит за это и не упирается в ASR_TIMEOUT.
       DATABASE_URL: ${DATABASE_URL:-postgres://app:${DB_PASSWORD:-change-me}@db:5432/app}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      WORKSPACE_DATABASE_URL: ${WORKSPACE_DATABASE_URL:-}
       DJANGO_VITE_DEV_MODE: "False"
       AVATAR_MODEL_URL: ${AVATAR_MODEL_URL:-/static/models/AvatarSample_D.vrm}
       MEDIAPIPE_HOLISTIC_MODEL_URL: ${MEDIAPIPE_HOLISTIC_MODEL_URL:-/static/models/holistic_landmarker.task}
@@ -74,7 +73,6 @@ services:
         condition: service_healthy
     volumes:
       - media:/app/media
-      - workspace_data:/app/workspace-data
       # Кэш моделей Whisper/VAD: переживает пересборку образа, поэтому веса
       # не скачиваются заново при каждом `up --build`.
       - hfcache:/home/app/.cache
@@ -124,7 +122,6 @@ services:
 
 volumes:
   pgdata:
-  workspace_data:
   media:
   hfcache:
   caddy_data:
