@@ -67,6 +67,12 @@ export class RoomPhrasePlayer {
   private player: ClipPlayer | null = null;
   private animationPlayer: AnimationPlayer | null = null;
   private subtitleHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeStreamId: string | null = null;
+  private activeStreamLoaded: LoadedClip[] = [];
+  private activeStreamGlosses: UtteranceGlosses | null = null;
+  private activeStreamDegraded = false;
+  private lastAcceptedSeq = 0;
+  private streamAppendChain: Promise<void> = Promise.resolve();
   /** Кэш файлов анимаций: один GLB может содержать несколько жестов (H1). */
   private animationBundles = new Map<string, Promise<AnimationBundle>>();
   /** Идентификаторы моделей для ключа кэша VRMA-анимаций. */
@@ -127,10 +133,42 @@ export class RoomPhrasePlayer {
     this.subtitleRoot.hidden = false;
   }
 
-  /** Поставить фразу в очередь; повторы по `seq` отбрасываются. */
+  /** Поставить фразу в очередь; повторы по `seq` отбрасываются.
+   *
+   * В синхронном потоковом режиме, если пришёл следующий чанк той же речи
+   * (`stream.id`), его клипы догружаются параллельно и бесшовно докидываются
+   * прямо в активный `ClipPlayer` без остановки и сброса позы аватара.
+   */
   enqueue(utterance: UtteranceEvent): boolean {
+    if (this.disposed) return false;
+    if (!Number.isFinite(utterance.seq) || utterance.seq <= this.lastAcceptedSeq) {
+      return false;
+    }
+
+    const streamId = utterance.stream?.id;
+    const refs = clipRefsFromEvent(utterance);
+    const allLandmarks = refs.length > 0 && refs.every((ref) => ref.format !== "animation");
+
+    if (
+      streamId &&
+      this.activeStreamId === streamId &&
+      this.player !== null &&
+      this.queue.pending === 0 &&
+      allLandmarks
+    ) {
+      this.lastAcceptedSeq = utterance.seq;
+      this.cancelSubtitleHide();
+      this.streamAppendChain = this.streamAppendChain
+        .then(() => this.appendStreamChunk(utterance, streamId))
+        .catch(() => undefined);
+      return true;
+    }
+
     const accepted = this.queue.enqueue(utterance);
-    if (accepted) this.cancelSubtitleHide();
+    if (accepted) {
+      this.lastAcceptedSeq = utterance.seq;
+      this.cancelSubtitleHide();
+    }
     return accepted;
   }
 
@@ -264,25 +302,96 @@ export class RoomPhrasePlayer {
       if (this.disposed) return;
       if (!loaded.length) continue;
       this.setStatus("Показ фразы…");
-      if (vrm) await this.playClips(vrm, loaded);
+      if (vrm) await this.playClips(vrm, loaded, utterance);
       else await this.playSubtitlesOnly(loaded);
     }
     this.subtitles.highlight(-1);
     this.scheduleSubtitleHide();
   }
 
+  private async appendStreamChunk(utterance: UtteranceEvent, streamId: string): Promise<void> {
+    if (this.disposed) return;
+    const loaded = await loadClipQueue(utterance, {
+      onError: () => this.setStatus("Часть клипов недоступна."),
+    });
+    if (this.disposed) return;
+
+    if (
+      this.player &&
+      this.activeStreamId === streamId &&
+      this.activeStreamGlosses &&
+      loaded.length > 0
+    ) {
+      const prevTokens = this.activeStreamGlosses.tokens ?? [];
+      const nextTokens = utterance.glosses?.tokens ?? [];
+      const nextText = (utterance.glosses?.text || utterance.text || "").trim();
+      const mergedText = [this.activeStreamGlosses.text, nextText].filter(Boolean).join(" ");
+      const mergedGlosses: UtteranceGlosses = {
+        ...this.activeStreamGlosses,
+        text: mergedText,
+        tokens: [...prevTokens, ...nextTokens],
+      };
+      const mergedWords = alignTokens(mergedGlosses);
+      const tokenOffset = prevTokens.length;
+      const shiftedLoaded: LoadedClip[] = loaded.map((item) => ({
+        ...item,
+        wordIndex: wordIndexForToken(mergedWords, item.ref.token_index + tokenOffset),
+      }));
+
+      const prevHighlight = this.subtitles.active;
+      this.activeStreamGlosses = mergedGlosses;
+      this.activeStreamDegraded = this.activeStreamDegraded && utterance.degraded;
+      this.subtitles.applyStyles({
+        size: "large",
+        theme: "dark",
+        degraded: this.activeStreamDegraded,
+      });
+      this.subtitles.render(mergedGlosses, mergedWords);
+      if (prevHighlight >= 0) this.subtitles.highlight(prevHighlight);
+      this.subtitleRoot.hidden = false;
+
+      this.activeStreamLoaded.push(...shiftedLoaded);
+      this.player.appendClips(shiftedLoaded.map((item) => item.clip));
+      this.onDisplayStarted?.(utterance);
+      return;
+    }
+
+    // Если плеер успел доиграть предыдущий чанк до загрузки клипов — играем
+    // этот чанк сразу как следующую фразу очереди, ничего не теряя.
+    this.queue.enqueue(utterance);
+  }
+
   private async playClips(
     vrm: NonNullable<Avatar["model"]>,
     loaded: LoadedClip[],
+    utterance: UtteranceEvent,
   ): Promise<void> {
     const clips = loaded.map((item) => item.clip);
     const policy = this.playbackPolicy;
+    const streamId = utterance.stream?.id ?? null;
+    const activeLoaded = [...loaded];
+
+    if (streamId) {
+      this.activeStreamId = streamId;
+      this.activeStreamLoaded = activeLoaded;
+      this.activeStreamGlosses = {
+        ...utterance.glosses,
+        text: utterance.glosses?.text || utterance.text,
+      };
+      this.activeStreamDegraded = utterance.degraded;
+    }
+
     await new Promise<void>((resolve) => {
       let settled = false;
       const done = (): void => {
         if (settled) return;
         settled = true;
         this.activeResolve = null;
+        if (this.activeStreamId === streamId) {
+          this.activeStreamId = null;
+          this.activeStreamLoaded = [];
+          this.activeStreamGlosses = null;
+        }
         this.player?.dispose();
         this.player = null;
         resolve();
@@ -294,13 +403,13 @@ export class RoomPhrasePlayer {
         gapMs: playbackGapMs(policy),
         mode: "phrase",
         onClip: (index) => {
-          this.subtitles.highlight(loaded[index]?.wordIndex ?? -1);
+          this.subtitles.highlight(activeLoaded[index]?.wordIndex ?? -1);
         },
         onEnd: done,
       });
       this.player = player;
       player.loadQueue(clips);
-      this.subtitles.highlight(loaded[0]?.wordIndex ?? -1);
+      this.subtitles.highlight(activeLoaded[0]?.wordIndex ?? -1);
       player.start();
     });
   }

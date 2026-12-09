@@ -302,4 +302,78 @@ describe("MicrophoneController", () => {
       vi.useRealTimers();
     }
   });
+
+  it("в синхронном режиме отправляет чанки прямо во время речи и хвост в конце", async () => {
+    const ui = fakeUi();
+    const vad = fakeVad();
+    const uploads: UploadPhraseOptions[] = [];
+    const controller = new MicrophoneController(ui.elements, {
+      phraseUrl: "/api/rooms/ABCDEF/phrase/",
+      csrfToken: "token",
+      mode: "sync",
+      streamChunkMs: 1_000,
+      streamOverlapMs: 100,
+      idleTimeoutMs: 0,
+      loadRecorder: async () => vad.recorder,
+      upload: async (options) => {
+        uploads.push(options);
+      },
+    });
+
+    await controller.start();
+    const sr = 1_000;
+    const tone = (len: number) => {
+      const buf = new Float32Array(len);
+      for (let i = 0; i < len; i += 1) {
+        buf[i] = 0.25 * Math.sin((2 * Math.PI * 220 * i) / sr);
+      }
+      return buf;
+    };
+
+    vad.handlers?.onSpeechStart?.();
+    // 1.2 с непрерывной речи → первый потоковый чанк уходит ещё ДО паузы!
+    vad.handlers?.onSpeechOngoing?.({
+      audioData: tone(1_200),
+      sampleRate: sr,
+      startTime: 0,
+      endTime: 1_200,
+    });
+    await flush();
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].fields?.mode).toBe("sync");
+    expect(uploads[0].fields?.is_final).toBe("0");
+    expect(uploads[0].fields?.chunk_index).toBe("0");
+    const streamId = uploads[0].fields?.stream_id;
+    expect(streamId).toBeTruthy();
+
+    // Конец речи на 2.0 с → отправляется только оставшийся хвост с тем же stream_id.
+    vad.handlers?.onSpeechAvailable?.({
+      audioData: tone(2_000),
+      sampleRate: sr,
+      startTime: 0,
+      endTime: 2_000,
+    });
+    await flush();
+
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1].fields?.stream_id).toBe(streamId);
+    expect(uploads[1].fields?.is_final).toBe("1");
+    expect(uploads[1].fields?.chunk_index).toBe("1");
+
+    // В фразовом режиме onSpeechOngoing игнорируется до конца фразы.
+    controller.setMode("phrase");
+    expect(controller.currentMode).toBe("phrase");
+    vad.handlers?.onSpeechStart?.();
+    vad.handlers?.onSpeechOngoing?.({
+      audioData: tone(1_500),
+      sampleRate: sr,
+      startTime: 3_000,
+      endTime: 4_500,
+    });
+    await flush();
+    expect(uploads).toHaveLength(2);
+
+    await controller.stop();
+  });
 });

@@ -42,6 +42,8 @@ export type UtteranceEvent = {
   degraded: boolean;
   /** F8: скорость, паузы и признак сжатия, посчитанные сервером. */
   playback?: PlaybackPolicy;
+  /** Потоковый (синхронный) режим: id непрерывной речи и признак последнего чанка. */
+  stream?: { id: string; final: boolean };
   ts: string;
   clips?: UtteranceClipRef[];
 };

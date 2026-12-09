@@ -151,8 +151,22 @@ def phrase_api(request: HttpRequest, join_code: str) -> JsonResponse:
     if len(audio) > MAX_PHRASE_AUDIO_BYTES:
         return JsonResponse({"detail": "Аудиофраза слишком большая."}, status=413)
 
+    mode = (request.POST.get("mode") or "").strip().lower()
+    stream_id = (request.POST.get("stream_id") or "").strip()[:64]
+    is_final = request.POST.get("is_final", "1") != "0"
+
     try:
-        submit_audio(room.pk, audio, started_at=timezone.now())
+        if mode == "sync" or stream_id:
+            submit_audio(
+                room.pk,
+                audio,
+                started_at=timezone.now(),
+                sync_mode=mode == "sync",
+                stream_id=stream_id,
+                is_final=is_final,
+            )
+        else:
+            submit_audio(room.pk, audio, started_at=timezone.now())
     except (RuntimeError, ValueError):
         logger.exception("audio queue unavailable: room=%s", room.pk)
         return JsonResponse({"detail": "Очередь обработки недоступна."}, status=503)

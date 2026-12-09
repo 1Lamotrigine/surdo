@@ -44,6 +44,7 @@ from pipeline.services import (
     normalize_text,
     sign_language_for_utterance,
 )
+from pipeline.streaming import stream_tracker
 from services.asr import transcribe_async
 from services.gloss import compress
 
@@ -83,11 +84,14 @@ class TextJob:
 
 @dataclass(frozen=True)
 class AudioJob:
-    """Задание на распознавание и обработку одной аудиофразы (F6)."""
+    """Задание на распознавание и обработку одной аудиофразы или потокового чанка (F6)."""
 
     room_id: int
     audio: bytes
     started_at: datetime | None = None
+    sync_mode: bool = False
+    stream_id: str = ""
+    is_final: bool = True
     # Результат для тестов и диагностики; в HTTP-ответе не используется.
     future: concurrent.futures.Future = field(
         default_factory=concurrent.futures.Future,
@@ -165,6 +169,9 @@ async def _finish_phrase_async(
     *,
     asr_ms: int | None,
     broadcast_text: bool,
+    sync_mode: bool = False,
+    stream_id: str = "",
+    is_final: bool = True,
 ) -> Utterance:
     """Общий путь текстовой и аудиофразы: субтитры, глоссы, сохранение."""
     if broadcast_text:
@@ -176,9 +183,16 @@ async def _finish_phrase_async(
     # соответствовали уже сокращённой фразе.
     lag_ms = await _db(latest_display_lag_ms)(room.pk)
     policy = lag_playback_policy(lag_ms)
-    clean_text, compressed = await _compress_for_policy_async(clean_text, policy)
+    if not sync_mode:
+        clean_text, compressed = await _compress_for_policy_async(clean_text, policy)
+    else:
+        compressed = False
 
-    outcome = await compute_glosses_async(clean_text, sign_lang)
+    outcome = await (
+        compute_glosses_async(clean_text, sign_lang, prefer_fast=True)
+        if sync_mode
+        else compute_glosses_async(clean_text, sign_lang)
+    )
     utterance = await _db(create_utterance)(
         room,
         clean_text,
@@ -191,7 +205,14 @@ async def _finish_phrase_async(
         playback=policy.as_event(compressed=compressed),
     )
     # Сборка клипов и рассылка обращаются к БД, поэтому тоже уходят из loop.
-    await _db(broadcast_utterance)(utterance)
+    if stream_id:
+        await _db(broadcast_utterance)(
+            utterance,
+            stream_id=stream_id,
+            is_final=is_final,
+        )
+    else:
+        await _db(broadcast_utterance)(utterance)
     return utterance
 
 
@@ -241,14 +262,37 @@ async def process_audio_job_async(job: AudioJob) -> Utterance | None:
             job
         )
         started = perf_counter()
-        result = await transcribe_async(
-            job.audio,
-            room.lang,
-            timeout=settings.ASR_TIMEOUT,
+        context_prompt = (
+            stream_tracker.prompt_for(job.room_id, job.stream_id)
+            if job.stream_id
+            else None
         )
+        if context_prompt:
+            result = await transcribe_async(
+                job.audio,
+                room.lang,
+                timeout=settings.ASR_TIMEOUT,
+                prompt=context_prompt,
+            )
+        else:
+            result = await transcribe_async(
+                job.audio,
+                room.lang,
+                timeout=settings.ASR_TIMEOUT,
+            )
         asr_ms = max(0, round((perf_counter() - started) * 1000))
+        raw_text = (
+            stream_tracker.consume(
+                job.room_id,
+                job.stream_id,
+                result.text,
+                is_final=job.is_final,
+            )
+            if job.stream_id
+            else result.text
+        )
         try:
-            clean_text = normalize_text(result.text)
+            clean_text = normalize_text(raw_text)
         except UtteranceValidationError:
             logger.info("empty asr result: room=%s", job.room_id)
             return None
@@ -259,6 +303,9 @@ async def process_audio_job_async(job: AudioJob) -> Utterance | None:
             started_at,
             asr_ms=asr_ms,
             broadcast_text=True,
+            sync_mode=job.sync_mode,
+            stream_id=job.stream_id,
+            is_final=job.is_final,
         )
     finally:
         # См. комментарий в process_text_job_async: закрытие не должно затирать
@@ -365,6 +412,9 @@ class PipelineQueue:
         audio: bytes,
         *,
         started_at: datetime | None = None,
+        sync_mode: bool = False,
+        stream_id: str = "",
+        is_final: bool = True,
     ) -> concurrent.futures.Future:
         """Поставить аудиофразу в очередь, не сохраняя её на диск (F6)."""
         if not isinstance(audio, (bytes, bytearray, memoryview)):
@@ -376,6 +426,9 @@ class PipelineQueue:
             room_id=room_id,
             audio=payload,
             started_at=started_at,
+            sync_mode=sync_mode,
+            stream_id=stream_id,
+            is_final=is_final,
         )
         loop = self._ensure_loop()
         loop.call_soon_threadsafe(self._enqueue, job)
@@ -553,10 +606,16 @@ def submit_audio(
     audio: bytes,
     *,
     started_at: datetime | None = None,
+    sync_mode: bool = False,
+    stream_id: str = "",
+    is_final: bool = True,
 ) -> concurrent.futures.Future:
     """Поставить аудиофразу в общую очередь процесса (F6)."""
     return get_pipeline_queue().submit_audio(
         room_id,
         audio,
         started_at=started_at,
+        sync_mode=sync_mode,
+        stream_id=stream_id,
+        is_final=is_final,
     )

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -61,20 +62,31 @@ def get_llm_provider() -> LLMProvider | None:
     return get_default_provider() or provider_from_settings()
 
 
+_DICT_CACHE: dict[str, tuple[tuple[int, int], GlossDictionary]] = {}
+_DICT_CACHE_LOCK = threading.Lock()
+
+
 def verified_gloss_dictionary(lang: str) -> GlossDictionary:
-    """Текущий словарь проверенных жестов языка для промпта LLM."""
+    """Текущий словарь проверенных жестов языка (с кэшем по версии и числу записей)."""
     if lang not in Language.values:
         raise GlossValidationError(f"Неизвестный язык жестов: {lang}.")
     version = DictionaryVersion.current(lang)
-    glosses = Sign.objects.filter(
+    version_num = version.number if version is not None else 0
+    qs = Sign.objects.filter(lang=lang, status=SignStatus.VERIFIED)
+    count = qs.count()
+    cache_key = (version_num, count)
+    with _DICT_CACHE_LOCK:
+        cached = _DICT_CACHE.get(lang)
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
+    dictionary = GlossDictionary.from_glosses(
+        list(qs.values_list("gloss", flat=True)),
         lang=lang,
-        status=SignStatus.VERIFIED,
-    ).values_list("gloss", flat=True)
-    return GlossDictionary.from_glosses(
-        list(glosses),
-        lang=lang,
-        version=version.number if version is not None else 0,
+        version=version_num,
     )
+    with _DICT_CACHE_LOCK:
+        _DICT_CACHE[lang] = (cache_key, dictionary)
+    return dictionary
 
 
 def subtitle_only_glosses(text: str, lang: str) -> dict:
@@ -196,13 +208,13 @@ async def compute_glosses_async(
     *,
     provider: LLMProvider | None = None,
     timeout: float | None = None,
+    prefer_fast: bool = False,
 ) -> GlossOutcome:
     """Получить глоссы, не блокируя цикл событий, с жёстким таймаутом.
 
-    Словарь читается через ``database_sync_to_async``, а блокирующий
-    HTTP-запрос LLM уходит в ``asyncio.to_thread``. ``asyncio.wait_for``
-    гарантирует, что фраза будет показана субтитрами даже если провайдер
-    завис. Просроченный поток доработает в фоне, его результат отброшен.
+    При ``prefer_fast=True`` (синхронный потоковый режим) пропускает сетевой
+    запрос к LLM и мгновенно собирает глоссы по локальному словарю (<2 мс),
+    чтобы аватар начал движение без задержки.
     """
     clean_text = _clean_text(text)
     effective_timeout = _resolve_timeout(timeout)
@@ -213,8 +225,8 @@ async def compute_glosses_async(
         dictionary = await database_sync_to_async(
             verified_gloss_dictionary, thread_sensitive=False
         )(lang)
-        effective_provider = provider or get_llm_provider()
-        return await asyncio.wait_for(
+        effective_provider = None if prefer_fast else (provider or get_llm_provider())
+        outcome = await asyncio.wait_for(
             asyncio.to_thread(
                 _compute_with_dictionary,
                 clean_text,
@@ -225,6 +237,14 @@ async def compute_glosses_async(
             ),
             effective_timeout,
         )
+        if prefer_fast and outcome.source == "fallback":
+            return GlossOutcome(
+                glosses=outcome.glosses,
+                degraded=False,
+                source="sync",
+                elapsed_ms=outcome.elapsed_ms,
+            )
+        return outcome
     except TimeoutError:
         logger.warning(
             "LLM glosses timeout: lang=%s timeout=%.3fs", lang, effective_timeout

@@ -155,6 +155,37 @@ export function preprocessSpeechAudio(
 }
 
 /**
+ * Найти самую тихую точку разреза в интервале `[minSample, maxSample]`, чтобы
+ * потоковый чанк резался в паузе между словами, а не посреди слога.
+ */
+export function findQuietCutPoint(
+  samples: Float32Array,
+  minSample: number,
+  maxSample: number,
+  sampleRate: number = PHRASE_SAMPLE_RATE,
+): number {
+  const clampedMin = Math.max(0, Math.min(samples.length, Math.floor(minSample)));
+  const clampedMax = Math.max(clampedMin, Math.min(samples.length, Math.floor(maxSample)));
+  const win = Math.max(16, Math.round(sampleRate * 0.03));
+  if (clampedMax - clampedMin <= win) return clampedMax;
+
+  let bestCut = clampedMax;
+  let bestEnergy = Infinity;
+  for (let pos = clampedMin; pos + win <= clampedMax; pos += Math.max(8, Math.floor(win / 2))) {
+    let energy = 0;
+    for (let i = pos; i < pos + win; i += 1) {
+      const value = Number.isFinite(samples[i]) ? samples[i] : 0;
+      energy += value * value;
+    }
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      bestCut = pos + Math.floor(win / 2);
+    }
+  }
+  return bestCut;
+}
+
+/**
  * Разрезать слишком длинную непрерывную фразу (>15 с) на фрагменты в самой
  * тихой точке, чтобы не превышать лимит размера и не задерживать субтитры.
  */
@@ -249,6 +280,8 @@ export type UploadPhraseOptions = {
   /** Готовый WAV 16 кГц mono. */
   audio: Uint8Array;
   filename?: string;
+  /** Дополнительные поля формы (например, `mode`, `stream_id`, `is_final`). */
+  fields?: Record<string, string>;
   /** Таймаут одной попытки отправки, мс (по умолчанию 15 с). */
   timeoutMs?: number;
   /** Число повторов при кратковременном сетевом сбое или 502/503/504 (по умолчанию 1). */
@@ -298,6 +331,11 @@ export async function uploadPhrase(options: UploadPhraseOptions): Promise<void> 
       new Blob([options.audio as BlobPart], { type: "audio/wav" }),
       options.filename ?? "phrase.wav",
     );
+    if (options.fields) {
+      for (const [key, value] of Object.entries(options.fields)) {
+        form.append(key, value);
+      }
+    }
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer =

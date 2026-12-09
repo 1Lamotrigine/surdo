@@ -122,6 +122,45 @@ export class ClipPlayer {
     resetToNeutral(this.vrm);
   }
 
+  /**
+   * Бесшовно докинуть новые клипы в хвост текущей очереди прямо во время
+   * воспроизведения (синхронный потоковый режим). Аватар не останавливается
+   * и не уходит в нейтральную позу между частями одной речи.
+   */
+  appendClips(newClips: DecodedClip[]): void {
+    if (newClips.length === 0) return;
+    if (this.clips.length === 0) {
+      this.loadQueue(newClips);
+      return;
+    }
+
+    const firstNewIndex = this.clips.length;
+    this.clips = [...this.clips, ...newClips];
+    this.coordinateSpaces = [...this.coordinateSpaces, ...newClips.map(slovoSpace)];
+    this.plan = planQueue(this.clips.map(toQueueClip), {
+      speed: this.options.speed,
+      crossfadeMs: this.options.crossfadeMs,
+      gapMs: this.options.gapMs,
+      mode: this.options.mode,
+    });
+    this.computeIntervals(this.clipIndex);
+
+    // Если плеер уже начал плавный уход в нейтраль после предыдущего последнего
+    // клипа — отменяем уход и переходим сразу к новому клипу через crossfade.
+    if (this.tailLeft > 0) {
+      this.tailLeft = 0;
+      this.tailFrames = 0;
+      this.previous = this.rendered;
+      this.last = this.rendered;
+      this.resetSmoothing();
+      this.clipIndex = firstNewIndex;
+      this.frameIndex = 0;
+      this.computeIntervals(this.clipIndex);
+      this.syncTimerInterval();
+      this.options.onClip?.(this.clipIndex);
+    }
+  }
+
   /** Частота кадров указанного клипа очереди (с учётом переопределения `options.fps`). */
   private clipFps(index = this.clipIndex): number {
     return this.options.fps ?? this.clips[index]?.fps ?? this.clips[0]?.fps ?? 30;

@@ -132,10 +132,17 @@ def clip_refs_for_glosses(glosses: dict) -> list[dict]:
     return refs
 
 
-def utterance_event(utterance) -> dict:
+def utterance_event(
+    utterance,
+    *,
+    stream_id: str = "",
+    is_final: bool = True,
+) -> dict:
     """Событие ``utterance``: глоссы конвейера (E1/F4) плюс клипы словаря."""
     payload = utterance.as_event()
     payload["clips"] = clip_refs_for_glosses(utterance.glosses)
+    if stream_id:
+        payload["stream"] = {"id": stream_id, "final": bool(is_final)}
     return payload
 
 
@@ -188,14 +195,29 @@ def unknown_words_for(utterance) -> list[str]:
     return [str(word) for word in unknown if str(word).strip()]
 
 
-def broadcast_utterance(utterance) -> None:
+def broadcast_utterance(
+    utterance,
+    *,
+    stream_id: str = "",
+    is_final: bool = True,
+) -> None:
     """Разослать сохранённую фразу с глоссами и ссылками на клипы.
 
     Вместе с фразой уходит ``unknown_words``: consumer отдаёт его только
     преподавателю, студент продолжает получать лишь текст и клипы.
     """
     group = group_name_for(utterance.room_id)
-    _send(group, {"type": UTTERANCE_EVENT, "utterance": utterance_event(utterance)})
+    _send(
+        group,
+        {
+            "type": UTTERANCE_EVENT,
+            "utterance": utterance_event(
+                utterance,
+                stream_id=stream_id,
+                is_final=is_final,
+            ),
+        },
+    )
     _send(
         group,
         {

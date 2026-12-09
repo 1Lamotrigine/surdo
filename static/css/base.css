@@ -3435,3 +3435,39 @@ button:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Переключатель синхронного / фразового режима микрофона */
+.microphone-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin-top: 0.65rem;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  width: fit-content;
+}
+
+.mic-mode-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.36rem 0.85rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.mic-mode-btn:hover {
+  color: var(--text);
+}
+
+.mic-mode-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: light-dark(#ffffff, #13122c);
+}

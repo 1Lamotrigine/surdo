@@ -247,7 +247,13 @@ class FasterWhisperProvider:
                     ) from exc
         return self._model
 
-    def transcribe(self, audio: bytes, lang: str) -> AsrResult:
+    def transcribe(
+        self,
+        audio: bytes,
+        lang: str,
+        *,
+        prompt: str | None = None,
+    ) -> AsrResult:
         """Распознать WAV/Opus в памяти; модель загрузится при первом вызове."""
         if not isinstance(audio, (bytes, bytearray, memoryview)):
             raise AsrValidationError("Аудио должно быть байтами.")
@@ -256,6 +262,7 @@ class FasterWhisperProvider:
             raise AsrValidationError("Аудио фразы пустое.")
         language = normalize_language(lang)
         model = self._get_model()
+        effective_prompt = (prompt or "").strip() or _INITIAL_PROMPTS.get(language)
 
         try:
             segments, info = model.transcribe(
@@ -272,7 +279,7 @@ class FasterWhisperProvider:
                 no_speech_threshold=0.65,
                 repetition_penalty=1.1,
                 no_repeat_ngram_size=3,
-                initial_prompt=_INITIAL_PROMPTS.get(language),
+                initial_prompt=effective_prompt,
                 vad_filter=False,
                 condition_on_previous_text=False,
                 without_timestamps=True,
@@ -339,10 +346,21 @@ class AsrService:
             raise AsrValidationError("Аудио фразы пустое.")
         return payload, normalize_language(lang)
 
-    def _run(self, audio: bytes, language: str) -> AsrResult:
+    def _run(
+        self,
+        audio: bytes,
+        language: str,
+        prompt: str | None = None,
+    ) -> AsrResult:
         with self._semaphore:
             try:
-                result = self.provider.transcribe(audio, language)
+                if prompt:
+                    try:
+                        result = self.provider.transcribe(audio, language, prompt=prompt)
+                    except TypeError:
+                        result = self.provider.transcribe(audio, language)
+                else:
+                    result = self.provider.transcribe(audio, language)
             except AsrError:
                 raise
             except Exception as exc:
@@ -372,12 +390,18 @@ class AsrService:
             ) from exc
         return True
 
-    def submit(self, audio: bytes, lang: str) -> Future[AsrResult]:
+    def submit(
+        self,
+        audio: bytes,
+        lang: str,
+        *,
+        prompt: str | None = None,
+    ) -> Future[AsrResult]:
         """Поставить фразу в пул и вернуть ``Future`` без ожидания."""
         payload, language = self._validate(audio, lang)
         if self._closed:
             raise AsrUnavailableError("Пул распознавания уже остановлен.")
-        return self._executor.submit(self._run, payload, language)
+        return self._executor.submit(self._run, payload, language, prompt)
 
     def transcribe(
         self,
@@ -385,9 +409,10 @@ class AsrService:
         lang: str,
         *,
         timeout: float | None = None,
+        prompt: str | None = None,
     ) -> AsrResult:
         """Синхронно распознать фразу через пул."""
-        future = self.submit(audio, lang)
+        future = self.submit(audio, lang, prompt=prompt)
         try:
             return future.result(timeout=timeout)
         except FutureTimeoutError as exc:
@@ -402,9 +427,10 @@ class AsrService:
         lang: str,
         *,
         timeout: float | None = None,
+        prompt: str | None = None,
     ) -> AsrResult:
         """Распознать фразу, не блокируя цикл событий."""
-        future = self.submit(audio, lang)
+        future = self.submit(audio, lang, prompt=prompt)
         wrapped = asyncio.wrap_future(future)
         try:
             if timeout is None:
@@ -484,9 +510,10 @@ def transcribe(
     lang: str,
     *,
     timeout: float | None = None,
+    prompt: str | None = None,
 ) -> AsrResult:
     """Контракт ТЗ 7.1: распознать фразу общим сервисом."""
-    return get_asr_service().transcribe(audio, lang, timeout=timeout)
+    return get_asr_service().transcribe(audio, lang, timeout=timeout, prompt=prompt)
 
 
 async def transcribe_async(
@@ -494,6 +521,9 @@ async def transcribe_async(
     lang: str,
     *,
     timeout: float | None = None,
+    prompt: str | None = None,
 ) -> AsrResult:
     """Асинхронный вариант ``transcribe`` для конвейера фраз."""
-    return await get_asr_service().transcribe_async(audio, lang, timeout=timeout)
+    return await get_asr_service().transcribe_async(
+        audio, lang, timeout=timeout, prompt=prompt
+    )

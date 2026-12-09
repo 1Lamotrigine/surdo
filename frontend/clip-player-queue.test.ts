@@ -241,4 +241,46 @@ describe("ClipPlayer — очередь клипов", () => {
     // Для 60 fps те же 200 мс crossfade = 12 кадров.
     expect(player.crossfadeFrameCount).toBe(12);
   });
+
+  it("бесшовно докидывает новые клипы через appendClips во время показа и на хвосте", async () => {
+    const fake = makeFakeVrm();
+    const seenClips: number[] = [];
+    let ended = 0;
+    const player = new ClipPlayer(fake.vrm, {
+      smoothing: false,
+      onClip: (index) => seenClips.push(index),
+      onEnd: () => {
+        ended += 1;
+      },
+    });
+    const first = await makeClip(3, 0, 30);
+    const second = await makeClip(3, 1, 30);
+    const third = await makeClip(3, 2, 30);
+
+    player.loadQueue([first]);
+    player.tick();
+    player.tick();
+    // Докидываем второй клип, пока первый ещё не доиграл.
+    player.appendClips([second]);
+    expect(player.clipCount).toBe(2);
+    expect(player.currentClip).toBe(0);
+    expect(player.currentFrame).toBe(2);
+
+    // Доигрываем первый клип — плеер переходит сразу ко второму без onEnd.
+    player.tick();
+    player.tick();
+    expect(player.currentClip).toBe(1);
+    expect(ended).toBe(0);
+
+    // Доходим до финального хвоста второго клипа и докидываем третий прямо во время хвоста.
+    player.tick();
+    player.tick();
+    player.tick(); // открывает tailLeft
+    player.appendClips([third]);
+    expect(player.clipCount).toBe(3);
+    expect(player.currentClip).toBe(2);
+    expect(player.currentFrame).toBe(0);
+    expect(ended).toBe(0);
+    expect(seenClips).toEqual([1, 2]);
+  });
 });
